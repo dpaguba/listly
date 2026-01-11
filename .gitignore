@@ -1,0 +1,17 @@
+# Rust
+target/
+
+# Node
+node_modules/
+dist/
+
+# Local data: photos, database, browser sessions. Never commit.
+data/
+uploads/
+browser-profiles/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.log
