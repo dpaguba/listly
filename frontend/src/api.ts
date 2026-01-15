@@ -35,10 +35,6 @@ export function addPhotos(id: string, paths: string[]): Promise<{ id: string; fi
   return invoke("add_photos", { id, paths });
 }
 
-export function deletePhoto(photoId: string): Promise<void> {
-  return invoke("delete_photo", { photoId });
-}
-
 export function promptForProduct(id: string): Promise<PromptForProduct> {
   return invoke("prompt_for_product", { id });
 }

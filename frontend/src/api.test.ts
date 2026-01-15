@@ -27,7 +27,6 @@ describe("the command layer", () => {
     await api.patchProduct("p1", { title: "Jacke" });
     await api.removeProduct("p1", true);
     await api.addPhotos("p1", ["/tmp/a.jpg"]);
-    await api.deletePhoto("photo-1");
     await api.promptForProduct("p1");
     await api.applyClaudeDraft("p1", "{}");
     await api.saveListing("p1", "vinted", { description: "x" });
@@ -49,7 +48,6 @@ describe("the command layer", () => {
       "patch_product",
       "remove_product",
       "add_photos",
-      "delete_photo",
       "prompt_for_product",
       "apply_claude_draft",
       "save_listing",
