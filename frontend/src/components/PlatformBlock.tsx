@@ -1,3 +1,5 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
+
 import { PLATFORM_LABELS, type Listing, type ListingPlatform } from "../types";
 import { ListingStatusPill } from "./StatusPill";
 
@@ -34,9 +36,9 @@ export function PlatformBlock({
       {listing?.error && <div className="error">{listing.error}</div>}
       {listing?.external_url && (
         <div className="muted listing-link">
-          <a href={listing.external_url} target="_blank" rel="noreferrer">
+          <button className="link-out" onClick={() => openUrl(listing.external_url!)}>
             {listing.external_url}
-          </a>
+          </button>
         </div>
       )}
     </div>

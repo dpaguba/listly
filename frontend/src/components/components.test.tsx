@@ -2,6 +2,9 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const openUrl = vi.fn();
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => openUrl(url) }));
+
 import { Banner } from "./Banner";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { TextField } from "./Field";
@@ -148,7 +151,7 @@ describe("PlatformBlock", () => {
     expect(screen.getByRole("button", { name: /publish automatically/i })).toBeDisabled();
   });
 
-  it("shows the failure and the link the last run produced", () => {
+  it("shows the failure the last run produced", () => {
     render(
       <PlatformBlock
         platform="vinted"
@@ -161,13 +164,28 @@ describe("PlatformBlock", () => {
     );
 
     expect(screen.getByText(/fill title/)).toBeInTheDocument();
-    expect(screen.getByRole("link")).toHaveAttribute(
-      "href",
-      "https://www.vinted.de/items/1",
-    );
   });
 
-  it("keeps both buttons out of reach while a publish is running", () => {
+  it("opens the published listing in the real browser, not in the app window", async () => {
+    const user = userEvent.setup();
+    render(
+      <PlatformBlock
+        platform="vinted"
+        listing={listing}
+        canPublish
+        busy={false}
+        onOpenForm={vi.fn()}
+        onAutoSubmit={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "https://www.vinted.de/items/1" }));
+
+    expect(openUrl).toHaveBeenCalledWith("https://www.vinted.de/items/1");
+  });
+
+  it("keeps both publish buttons out of reach while a publish is running", () => {
     render(
       <PlatformBlock
         platform="kleinanzeigen"
@@ -179,8 +197,7 @@ describe("PlatformBlock", () => {
       />,
     );
 
-    for (const button of screen.getAllByRole("button")) {
-      expect(button).toBeDisabled();
-    }
+    expect(screen.getByRole("button", { name: /open the form/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /publish automatically/i })).toBeDisabled();
   });
 });

@@ -377,6 +377,22 @@ label {
   color: var(--danger);
 }
 
+.link-out {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  word-break: break-all;
+}
+.link-out:hover {
+  background: none;
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
 .listing-link {
   margin-top: 12px;
   font-size: 14px;
