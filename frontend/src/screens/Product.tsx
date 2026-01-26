@@ -63,10 +63,11 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
 
   const savePatch = async (patch: ProductPatch) => {
     try {
-      setProduct(await patchProduct(product.id, patch));
+      await patchProduct(product.id, patch);
     } catch (error) {
       setMessage({ kind: "err", text: messageOf(error) });
     }
+    await refresh();
   };
 
   const openPanel = async () => {

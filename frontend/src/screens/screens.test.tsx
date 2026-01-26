@@ -89,10 +89,7 @@ beforeEach(() => {
   }
   api.listProducts.mockResolvedValue([]);
   api.readProduct.mockResolvedValue(product());
-  api.patchProduct.mockImplementation(async (_id: string, patch: object) => ({
-    ...product(),
-    ...patch,
-  }));
+  api.patchProduct.mockResolvedValue(undefined);
   api.saveListing.mockResolvedValue(undefined);
 });
 
@@ -157,6 +154,37 @@ describe("the product screen", () => {
       "kleinanzeigen",
       "vinted",
     ]);
+  });
+
+  it("reads the product back after a field is saved, rather than trusting the answer", async () => {
+    const user = userEvent.setup();
+    const withPhoto = product({
+      photos: [
+        {
+          id: "photo-1",
+          product_id: "p1",
+          filename: "a.jpg",
+          position: 0,
+          width: 2000,
+          height: 1500,
+          created_at: "",
+          path: "/data/uploads/p1/a.jpg",
+        },
+      ],
+    });
+    api.readProduct.mockResolvedValue({ ...withPhoto, brand: "Levis" });
+    const { container } = render(
+      <ProductScreen product={withPhoto} onBack={vi.fn()} onGone={vi.fn()} />,
+    );
+
+    const brand = screen.getByLabelText("Brand");
+    await user.clear(brand);
+    await user.type(brand, "Levis");
+    await user.tab();
+
+    await waitFor(() => expect(api.readProduct).toHaveBeenCalledWith("p1"));
+    expect(container.querySelectorAll("img")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /publish automatically/i })).toHaveLength(2);
   });
 
   it("warns when the description saved for only one platform", async () => {
