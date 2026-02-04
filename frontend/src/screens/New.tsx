@@ -63,6 +63,7 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
     else if (typeof chosen === "string") add([chosen]);
   };
 
+  /** Creates the product and imports the photos, or leaves nothing behind. */
   const submit = async () => {
     if (paths.length === 0) {
       setMessage({ kind: "err", text: "Add at least one photo." });
@@ -77,7 +78,6 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
       await addPhotos(created, paths);
       onCreated(created);
     } catch (error) {
-      // Roll the empty product back so the list does not fill with husks.
       if (created) await removeProduct(created, false).catch(() => {});
       setMessage({ kind: "err", text: messageOf(error) });
       setBusy(false);

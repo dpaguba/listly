@@ -51,9 +51,9 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   const [promptText, setPromptText] = useState("");
   const [answer, setAnswer] = useState("");
 
+  /** Kleinanzeigen holds the description both platforms publish. */
   const kleinanzeigen = product.listings.find((l) => l.platform === "kleinanzeigen");
   const vinted = product.listings.find((l) => l.platform === "vinted");
-  // Kleinanzeigen holds the description both platforms use.
   const description = kleinanzeigen?.description ?? vinted?.description ?? "";
 
   const refresh = async () => {
