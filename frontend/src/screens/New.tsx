@@ -1,7 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { addPhotos, addProduct, messageOf, removeProduct } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
@@ -22,22 +22,7 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<BannerMessage>(null);
 
-  useEffect(() => {
-    const unlisten = getCurrentWebview().onDragDropEvent((event) => {
-      if (event.payload.type === "over") setDragOver(true);
-      else if (event.payload.type === "leave") setDragOver(false);
-      else if (event.payload.type === "drop") {
-        setDragOver(false);
-        add(event.payload.paths);
-      }
-    });
-    return () => {
-      unlisten.then((stop) => stop());
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const add = (incoming: string[]) => {
+  const add = useCallback((incoming: string[]) => {
     const images = incoming.filter(isImage);
     setPaths((current) => {
       const merged = [...current];
@@ -53,7 +38,21 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
       }
       return merged;
     });
-  };
+  }, []);
+
+  useEffect(() => {
+    const unlisten = getCurrentWebview().onDragDropEvent((event) => {
+      if (event.payload.type === "over") setDragOver(true);
+      else if (event.payload.type === "leave") setDragOver(false);
+      else if (event.payload.type === "drop") {
+        setDragOver(false);
+        add(event.payload.paths);
+      }
+    });
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  }, [add]);
 
   const choose = async () => {
     const chosen = await open({
