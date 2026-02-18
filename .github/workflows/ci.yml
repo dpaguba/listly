@@ -46,9 +46,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # The desktop shell cannot be compiled on the development machine at all:
-      # Windows blocks freshly built unsigned binaries and WSL has no gtk. This
-      # job is the only thing that catches a typo in a command signature.
+      # Why this job exists at all: docs/development.md, "What cannot be built here".
       - name: install the linux webview toolkit
         run: |
           sudo apt-get update
