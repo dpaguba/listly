@@ -14,6 +14,7 @@ import {
   saveListing,
 } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
+import { track } from "../pending";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { SelectField, TextArea, TextField } from "../components/Field";
 import { PlatformBlock } from "../components/PlatformBlock";
@@ -62,12 +63,16 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   };
 
   const savePatch = async (patch: ProductPatch) => {
-    try {
-      await patchProduct(product.id, patch);
-    } catch (error) {
-      setMessage({ kind: "err", text: messageOf(error) });
-    }
-    await refresh();
+    await track(
+      (async () => {
+        try {
+          await patchProduct(product.id, patch);
+        } catch (error) {
+          setMessage({ kind: "err", text: messageOf(error) });
+        }
+        await refresh();
+      })(),
+    );
   };
 
   const openPanel = async () => {
@@ -107,7 +112,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     setBusy("apply");
     setMessage(null);
     try {
-      setProduct(await applyClaudeDraft(product.id, answer));
+      setProduct(await track(applyClaudeDraft(product.id, answer)));
       setPanelOpen(false);
       setAnswer("");
       setMessage({ kind: "ok", text: "Applied. Ready to publish." });
@@ -139,6 +144,10 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   };
 
   const saveDescription = async (text: string) => {
+    await track(saveDescriptionOnBothPlatforms(text));
+  };
+
+  const saveDescriptionOnBothPlatforms = async (text: string) => {
     const results = await Promise.allSettled([
       saveListing(product.id, "kleinanzeigen", { description: text }),
       saveListing(product.id, "vinted", { description: text }),

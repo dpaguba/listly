@@ -102,7 +102,7 @@ Back these up like any other personal files. Nothing else has a copy.
 ```bash
 cargo test                                  # 203 tests, core and browser
 npm --prefix crates/browser/js test         # 47 tests, the in-page locators
-npm --prefix frontend test                  # 35 tests, the interface
+npm --prefix frontend test                  # 48 tests, the interface
 npm --prefix frontend run typecheck
 ```
 

@@ -30,7 +30,8 @@ export interface Listing {
   updated_at: string;
 }
 
-export interface Product {
+/** A row of the products table, with nothing joined onto it. */
+export interface ProductRow {
   id: string;
   title: string;
   status: ProductStatus;
@@ -46,6 +47,11 @@ export interface Product {
   created_at: string;
   updated_at: string;
   sold_at: string | null;
+}
+
+/** A product with its photos and its two listings, which is what the screens
+ * render. Anything typed as this must actually carry the arrays. */
+export interface Product extends ProductRow {
   photos: Photo[];
   listings: Listing[];
 }
@@ -79,6 +85,19 @@ export interface Settings {
   seller_postal_code: string | null;
   seller_city: string | null;
   default_currency: string;
+}
+
+export interface CategoryNode {
+  name: string;
+  id?: number | string;
+  path: string;
+  children?: CategoryNode[];
+}
+
+export interface CategoryTree {
+  platform: ListingPlatform;
+  scrapedAt: string;
+  roots: CategoryNode[];
 }
 
 export interface PostOutcome {

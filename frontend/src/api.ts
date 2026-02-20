@@ -1,11 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type {
+  CategoryTree,
   ListingPatch,
   ListingPlatform,
   PostOutcome,
   Product,
   ProductPatch,
+  ProductRow,
   ProductStatus,
   PromptForProduct,
   Settings,
@@ -19,7 +21,7 @@ export function readProduct(id: string): Promise<Product | null> {
   return invoke("read_product", { id });
 }
 
-export function addProduct(notes: string | null): Promise<Product> {
+export function addProduct(notes: string | null): Promise<ProductRow> {
   return invoke("add_product", { notes });
 }
 
@@ -71,7 +73,7 @@ export function finishPlatformLogin(platform: ListingPlatform): Promise<void> {
   return invoke("finish_platform_login", { platform });
 }
 
-export function scrapeCategories(platform: ListingPlatform): Promise<{ roots: unknown[] }> {
+export function scrapeCategories(platform: ListingPlatform): Promise<CategoryTree> {
   return invoke("scrape_categories", { platform });
 }
 

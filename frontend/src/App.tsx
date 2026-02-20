@@ -1,7 +1,9 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
 
 import { messageOf, readProduct } from "./api";
 import { Banner, type BannerMessage } from "./components/Banner";
+import { pendingSaves, whenIdle } from "./pending";
 import { List } from "./screens/List";
 import { NewProduct } from "./screens/New";
 import { ProductScreen } from "./screens/Product";
@@ -18,6 +20,19 @@ export function App() {
   const [view, setView] = useState<View>({ screen: "list" });
   const [product, setProduct] = useState<Product | null>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
+
+  useEffect(() => {
+    const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+      if (pendingSaves() === 0) return;
+      event.preventDefault();
+      setMessage({ kind: "ok", text: "Finishing a save before closing…" });
+      await whenIdle();
+      await getCurrentWindow().destroy();
+    });
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  }, []);
 
   useEffect(() => {
     if (view.screen !== "product") {
