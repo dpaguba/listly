@@ -232,7 +232,7 @@ label {
   padding: 0;
   color: inherit;
 }
-.card:hover {
+button.card:hover:not(:disabled) {
   border-color: var(--accent);
   background: var(--panel);
 }
