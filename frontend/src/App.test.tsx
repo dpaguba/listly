@@ -1,5 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type CloseHandler = (event: { preventDefault: () => void }) => void | Promise<void>;
@@ -75,39 +74,5 @@ describe("closing the window", () => {
     });
 
     expect(destroy).toHaveBeenCalledOnce();
-  });
-});
-
-describe("switching theme", () => {
-  it("offers to switch to the theme it is not in", async () => {
-    document.documentElement.dataset.theme = "light";
-
-    render(<App />);
-
-    expect(
-      await screen.findByRole("button", { name: /switch to the dark theme/i }),
-    ).toBeInTheDocument();
-  });
-
-  it("marks the document and remembers the choice", async () => {
-    const user = userEvent.setup();
-    document.documentElement.dataset.theme = "dark";
-    render(<App />);
-
-    await user.click(screen.getByRole("button", { name: /switch to the light theme/i }));
-
-    expect(document.documentElement.dataset.theme).toBe("light");
-    expect(localStorage.getItem("listly.theme")).toBe("light");
-  });
-
-  it("switches back again", async () => {
-    const user = userEvent.setup();
-    document.documentElement.dataset.theme = "dark";
-    render(<App />);
-
-    await user.click(screen.getByRole("button", { name: /switch to the light theme/i }));
-    await user.click(screen.getByRole("button", { name: /switch to the dark theme/i }));
-
-    expect(document.documentElement.dataset.theme).toBe("dark");
   });
 });

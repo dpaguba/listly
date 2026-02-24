@@ -6,6 +6,11 @@ import type { Product } from "../types";
 
 const api = {
   addPhotos: vi.fn(),
+  finishPlatformLogin: vi.fn(),
+  openPlatformLogin: vi.fn(),
+  readSettings: vi.fn(),
+  scrapeCategories: vi.fn(),
+  writeSettings: vi.fn(),
   addProduct: vi.fn(),
   applyClaudeDraft: vi.fn(),
   listProducts: vi.fn(),
@@ -30,6 +35,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn(), openUrl: vi.fn(
 const { List } = await import("./List");
 const { NewProduct } = await import("./New");
 const { ProductScreen } = await import("./Product");
+const { SettingsScreen } = await import("./Settings");
 
 function product(overrides: Partial<Product> = {}): Product {
   return {
@@ -91,6 +97,13 @@ beforeEach(() => {
   api.readProduct.mockResolvedValue(product());
   api.patchProduct.mockResolvedValue(undefined);
   api.saveListing.mockResolvedValue(undefined);
+  api.readSettings.mockResolvedValue({
+    seller_postal_code: null,
+    seller_city: null,
+    default_currency: "EUR",
+  });
+  localStorage.clear();
+  document.documentElement.removeAttribute("data-theme");
 });
 
 describe("the product list", () => {
@@ -280,5 +293,45 @@ describe("the product screen", () => {
     for (const button of screen.getAllByRole("button", { name: /publish automatically/i })) {
       expect(button).toBeDisabled();
     }
+  });
+});
+
+describe("the appearance setting", () => {
+  it("marks the theme the app is in", async () => {
+    document.documentElement.dataset.theme = "dark";
+    render(<SettingsScreen onBack={vi.fn()} />);
+
+    const dark = await screen.findByRole("button", { name: "Dark" });
+    expect(dark).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("switches the document over and remembers the choice", async () => {
+    const user = userEvent.setup();
+    document.documentElement.dataset.theme = "dark";
+    render(<SettingsScreen onBack={vi.fn()} />);
+
+    await user.click(await screen.findByRole("button", { name: "Light" }));
+
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(localStorage.getItem("listly.theme")).toBe("light");
+    expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("switches back again", async () => {
+    const user = userEvent.setup();
+    document.documentElement.dataset.theme = "dark";
+    render(<SettingsScreen onBack={vi.fn()} />);
+
+    await user.click(await screen.findByRole("button", { name: "Light" }));
+    await user.click(screen.getByRole("button", { name: "Dark" }));
+
+    expect(document.documentElement.dataset.theme).toBe("dark");
   });
 });

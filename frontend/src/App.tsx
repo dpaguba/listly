@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { messageOf, readProduct } from "./api";
 import { Banner, type BannerMessage } from "./components/Banner";
 import { pendingSaves, whenIdle } from "./pending";
-import { currentTheme, otherTheme, toggleTheme, type Theme } from "./theme";
 import { List } from "./screens/List";
 import { NewProduct } from "./screens/New";
 import { ProductScreen } from "./screens/Product";
@@ -21,7 +20,6 @@ export function App() {
   const [view, setView] = useState<View>({ screen: "list" });
   const [product, setProduct] = useState<Product | null>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
-  const [theme, setTheme] = useState<Theme>(() => currentTheme());
 
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
@@ -71,13 +69,6 @@ export function App() {
           </button>
           <button className="link" onClick={() => setView({ screen: "settings" })}>
             Settings
-          </button>
-          <button
-            className="link"
-            onClick={() => setTheme(toggleTheme())}
-            aria-label={`Switch to the ${otherTheme(theme)} theme`}
-          >
-            {otherTheme(theme) === "light" ? "Light" : "Dark"}
           </button>
           <button className="cta" onClick={() => setView({ screen: "new" })}>
             New product

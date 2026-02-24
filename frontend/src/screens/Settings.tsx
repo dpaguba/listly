@@ -10,14 +10,20 @@ import {
 } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextField } from "../components/Field";
+import { applyTheme, currentTheme, type Theme } from "../theme";
 import { PLATFORM_LABELS, type ListingPlatform, type Settings } from "../types";
 
 const PLATFORMS: ListingPlatform[] = ["kleinanzeigen", "vinted"];
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
+];
 
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [theme, setTheme] = useState<Theme>(() => currentTheme());
 
   useEffect(() => {
     readSettings()
@@ -66,6 +72,20 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       </div>
 
       <Banner message={message} onDismiss={() => setMessage(null)} />
+
+      <h2>Appearance</h2>
+      <div className="toolbar">
+        {THEMES.map((option) => (
+          <button
+            key={option.value}
+            className={theme === option.value ? "selected" : undefined}
+            aria-pressed={theme === option.value}
+            onClick={() => setTheme(applyTheme(option.value))}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
 
       <h2>Seller</h2>
       <div className="cols-3">
