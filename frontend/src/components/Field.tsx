@@ -41,44 +41,6 @@ export function TextField({
   );
 }
 
-interface SelectFieldProps<T extends string> extends FieldBaseProps {
-  value: T | "";
-  options: { value: T; label: string }[];
-  onChange: (value: T | null) => void;
-  emptyLabel?: string;
-}
-
-export function SelectField<T extends string>({
-  label,
-  hint,
-  value,
-  options,
-  onChange,
-  emptyLabel = "",
-}: SelectFieldProps<T>) {
-  const id = useId();
-  return (
-    <div>
-      <label htmlFor={id}>
-        {label}
-        {hint && <span className="muted field-hint">{hint}</span>}
-      </label>
-      <select
-        id={id}
-        value={value}
-        onChange={(event) => onChange((event.target.value || null) as T | null)}
-      >
-        <option value="">{emptyLabel}</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
 interface TextAreaProps extends FieldBaseProps {
   rows?: number;
   value: string;

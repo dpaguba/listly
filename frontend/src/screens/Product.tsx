@@ -16,7 +16,8 @@ import {
 import { Banner, type BannerMessage } from "../components/Banner";
 import { track } from "../pending";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { SelectField, TextArea, TextField } from "../components/Field";
+import { Dropdown } from "../components/Dropdown";
+import { TextArea, TextField } from "../components/Field";
 import { PlatformBlock } from "../components/PlatformBlock";
 import { ProductStatusPill } from "../components/StatusPill";
 import {
@@ -305,7 +306,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
             savePatch({ price_cents: value === "" ? null : Math.round(Number(value) * 100) })
           }
         />
-        <SelectField
+        <Dropdown
           label="Condition"
           value={product.condition ?? ""}
           options={CONDITION_OPTIONS}
