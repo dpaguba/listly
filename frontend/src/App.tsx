@@ -3,7 +3,10 @@ import { useEffect, useState } from "react";
 
 import { messageOf, readProduct } from "./api";
 import { Banner, type BannerMessage } from "./components/Banner";
+import { Onboarding } from "./components/Onboarding";
+import { forgetOnboarding, onboardingDone } from "./onboarding";
 import { pendingSaves, whenIdle } from "./pending";
+import { GuideScreen } from "./screens/Guide";
 import { List } from "./screens/List";
 import { NewProduct } from "./screens/New";
 import { ProductScreen } from "./screens/Product";
@@ -14,12 +17,14 @@ type View =
   | { screen: "list" }
   | { screen: "new" }
   | { screen: "settings" }
+  | { screen: "guide" }
   | { screen: "product"; id: string };
 
 export function App() {
   const [view, setView] = useState<View>({ screen: "list" });
   const [product, setProduct] = useState<Product | null>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
+  const [walkthrough, setWalkthrough] = useState(() => !onboardingDone());
 
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
@@ -57,6 +62,10 @@ export function App() {
     };
   }, [view]);
 
+  if (walkthrough) {
+    return <Onboarding onDone={() => setWalkthrough(false)} />;
+  }
+
   return (
     <>
       <header className="topbar">
@@ -66,6 +75,9 @@ export function App() {
         <nav>
           <button className="link" onClick={() => setView({ screen: "list" })}>
             All products
+          </button>
+          <button className="link" onClick={() => setView({ screen: "guide" })}>
+            How it works
           </button>
           <button className="link" onClick={() => setView({ screen: "settings" })}>
             Settings
@@ -92,6 +104,16 @@ export function App() {
 
         {view.screen === "settings" && (
           <SettingsScreen onBack={() => setView({ screen: "list" })} />
+        )}
+
+        {view.screen === "guide" && (
+          <GuideScreen
+            onBack={() => setView({ screen: "list" })}
+            onReplay={() => {
+              forgetOnboarding();
+              setWalkthrough(true);
+            }}
+          />
         )}
 
         {view.screen === "product" &&

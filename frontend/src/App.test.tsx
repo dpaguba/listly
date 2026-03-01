@@ -1,4 +1,5 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type CloseHandler = (event: { preventDefault: () => void }) => void | Promise<void>;
@@ -26,6 +27,8 @@ vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => path 
 
 const { App } = await import("./App");
 const { track } = await import("./pending");
+const { markOnboardingDone, onboardingDone } = await import("./onboarding");
+const { GUIDE } = await import("./guide");
 
 function closeRequest() {
   const preventDefault = vi.fn();
@@ -37,6 +40,7 @@ beforeEach(() => {
   destroy.mockReset();
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
+  markOnboardingDone();
 });
 
 describe("closing the window", () => {
@@ -74,5 +78,58 @@ describe("closing the window", () => {
     });
 
     expect(destroy).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the first run", () => {
+  it("opens with the walkthrough and nothing else", async () => {
+    localStorage.clear();
+
+    render(<App />);
+
+    expect(await screen.findByRole("dialog", { name: /how listly works/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "All products" })).not.toBeInTheDocument();
+  });
+
+  it("does not open with it once it has been seen", async () => {
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "All products" })).toBeInTheDocument());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("hands over to the app when the walkthrough is finished", async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Skip" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All products" })).toBeInTheDocument();
+  });
+});
+
+describe("the guide page", () => {
+  it("opens from the header and lists every step", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "How it works" }));
+
+    for (const step of GUIDE) {
+      expect(screen.getByRole("heading", { name: new RegExp(step.title, "i") })).toBeInTheDocument();
+    }
+  });
+
+  it("can play the walkthrough again, and stops counting it as seen", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "How it works" }));
+    await user.click(screen.getByRole("button", { name: /show the walkthrough again/i }));
+
+    expect(screen.getByRole("dialog", { name: /how listly works/i })).toBeInTheDocument();
+    expect(onboardingDone()).toBe(false);
   });
 });

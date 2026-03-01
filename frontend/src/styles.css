@@ -558,3 +558,140 @@ button.card:hover:not(:disabled) {
     padding: 16px 20px;
   }
 }
+
+.illustration {
+  width: 240px;
+  height: 140px;
+  flex: none;
+}
+.illustration .edge {
+  stroke: var(--border);
+  stroke-width: 2;
+}
+.illustration .fill {
+  fill: var(--panel-2);
+  stroke: var(--border);
+  stroke-width: 2;
+}
+.illustration .accent {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.illustration .accent-fill {
+  fill: var(--accent-wash);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.onboarding {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+}
+.onboarding-card {
+  width: 100%;
+  max-width: 560px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 32px;
+  text-align: center;
+}
+.onboarding-card .illustration {
+  margin: 0 auto 8px;
+}
+.onboarding-title {
+  font-size: 24px;
+  margin: 8px 0 16px;
+  color: var(--text);
+  font-weight: 700;
+}
+.onboarding-body {
+  color: var(--muted);
+  margin: 0 0 14px;
+  text-align: left;
+  line-height: 1.65;
+}
+.onboarding-dots {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 24px 0 20px;
+}
+.onboarding-dots .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border);
+}
+.onboarding-dots .dot.on {
+  background: var(--accent);
+  width: 22px;
+}
+.onboarding-actions {
+  gap: 12px;
+}
+.onboarding-footnote {
+  font-size: 13px;
+  margin: 20px 0 0;
+}
+
+.guide-lede {
+  color: var(--muted);
+  max-width: 70ch;
+  margin: 0 0 40px;
+  font-size: 17px;
+  line-height: 1.7;
+}
+.guide-step {
+  display: flex;
+  gap: 32px;
+  align-items: flex-start;
+  margin-bottom: 40px;
+}
+.guide-step p {
+  color: var(--muted);
+  max-width: 62ch;
+  margin: 0 0 12px;
+  line-height: 1.7;
+}
+.guide-step-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 4px 0 14px;
+}
+.guide-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 14px;
+  flex: none;
+}
+.guide-note p {
+  margin: 0 0 10px;
+  line-height: 1.7;
+}
+.guide-note p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 900px) {
+  .guide-step {
+    flex-direction: column;
+    gap: 12px;
+  }
+}
