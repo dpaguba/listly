@@ -15,3 +15,7 @@ browser-profiles/
 .idea/
 .vscode/
 *.log
+
+# Secrets
+.env
+.env.local
