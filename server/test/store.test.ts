@@ -176,9 +176,9 @@ describe("sale and claim", () => {
 
   it("sets and clears the claim without touching anything else", async () => {
     const { id } = notion.addRow();
-    const claim = { by: "Ben", since: "2026-12-24T08:00:00.000Z" };
+    const claim = { by: "Ben", since: "2026-12-24T08:00:00.000Z", platform: "kleinanzeigen" } as const;
     expect((await store.setClaim(id, claim)).claim).toEqual(claim);
     expect((await store.setClaim(id, null)).claim).toBeNull();
-    expect(Object.keys(lastUpdate().properties).sort()).toEqual(["Publishing by", "Publishing since"]);
+    expect(Object.keys(lastUpdate().properties).sort()).toEqual(["Publishing by", "Publishing on", "Publishing since"]);
   });
 });

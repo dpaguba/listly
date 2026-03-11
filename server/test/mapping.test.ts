@@ -43,7 +43,7 @@ describe("a full product", () => {
     posted_at: "2026-12-21T09:30:00.000Z",
   } as const;
   const sale = { price_cents: 1750, sold_at: "2026-12-22T22:30:00.000Z", platform: "vinted", sold_by: "Ben" } as const;
-  const claim = { by: "Ben", since: "2026-12-22T08:00:00.000Z" };
+  const claim = { by: "Ben", since: "2026-12-22T08:00:00.000Z", platform: "vinted" } as const;
 
   it("survives toProperties and fromPage", () => {
     const product = fromPage(
@@ -123,15 +123,28 @@ describe("rows filled in by hand", () => {
       row({
         Status: select("on hold"),
         Condition: select("like new"),
-        "KA Status": select("???"),
         "KA Price type": select("auction"),
         "Sale price": { number: 5 },
         "Sale platform": select("ebay"),
       }),
     );
     expect(product).toMatchObject({ title: "", status: "draft", condition: null });
-    expect(product.listings[0]).toMatchObject({ status: "pending", price_type: null });
+    expect(product.listings[0]!.price_type).toBeNull();
     expect(product.sale).toEqual({ price_cents: 500, sold_at: null, platform: null, sold_by: null });
+  });
+
+  it("treats an unknown listing status as possibly online", () => {
+    const product = fromPage(row({ "KA Status": { select: { name: "Online!" } } }));
+    expect(product.listings.map((l) => l.status)).toEqual(["check", "pending"]);
+  });
+
+  it.each([
+    ["a name", { "Publishing by": { rich_text: [{ text: { content: "Ben" } }] } }, { by: "Ben" }],
+    ["a date", { "Publishing since": { date: { start: "2026-12-24" } } }, { since: "2026-12-24" }],
+    ["a platform", { "Publishing on": { select: { name: "vinted" } } }, { platform: "vinted" }],
+    ["an unknown platform", { "Publishing on": { select: { name: "ebay" } } }, {}],
+  ])("keeps a claim that has only %s", (_, properties, known) => {
+    expect(fromPage(row(properties)).claim).toEqual({ by: null, since: null, platform: null, ...known });
   });
 
   it("reports a sale when only the date is known", () => {
