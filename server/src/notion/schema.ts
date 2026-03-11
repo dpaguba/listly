@@ -1,6 +1,7 @@
 import type { CreateDatabaseParameters } from "@notionhq/client";
 import {
   ConditionSchema,
+  ListingPlatformSchema,
   ListingStatusSchema,
   PriceTypeSchema,
   ProductStatusSchema,
@@ -61,6 +62,7 @@ export const SALE_COLUMNS: Columns<Sale> = {
 export const CLAIM_COLUMNS: Columns<Claim> = {
   by: { name: "Publishing by", kind: "text" },
   since: { name: "Publishing since", kind: "date" },
+  platform: { name: "Publishing on", kind: "select", options: ListingPlatformSchema.options },
 };
 
 type PropertyConfigs = NonNullable<NonNullable<CreateDatabaseParameters["initial_data_source"]>["properties"]>;

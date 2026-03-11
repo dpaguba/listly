@@ -79,11 +79,15 @@ export interface Listing {
   updated_at: string;
 }
 
-/** Who is publishing the product right now, and since when. */
+/** Who is publishing the product right now, since when, and where. */
 export interface Claim {
   by: string;
   since: string;
+  platform: ListingPlatform;
 }
+
+/** A claim as stored. One with missing parts still blocks publishing. */
+export type RecordedClaim = { [K in keyof Claim]: Claim[K] | null };
 
 export interface Product {
   /** Notion page ID. */
@@ -110,7 +114,7 @@ export interface Product {
   /** Always both platforms, Kleinanzeigen first. */
   listings: Listing[];
   sale: RecordedSale | null;
-  claim: Claim | null;
+  claim: RecordedClaim | null;
 }
 
 export interface NewProduct {

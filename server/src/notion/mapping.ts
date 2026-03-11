@@ -12,9 +12,11 @@ import {
   type Listing,
   type ListingPatch,
   type ListingPlatform,
+  type ListingStatus,
   type Photo,
   type Product,
   type ProductPatch,
+  type RecordedClaim,
   type RecordedSale,
   type Sale,
 } from "../model.js";
@@ -95,7 +97,7 @@ export function toProperties(changes: Changes): Properties {
     ...toColumns(LISTING_COLUMNS.kleinanzeigen, listings.kleinanzeigen ?? {}),
     ...toColumns(LISTING_COLUMNS.vinted, listings.vinted ?? {}),
     ...toColumns(SALE_COLUMNS, sale),
-    ...toColumns(CLAIM_COLUMNS, claim === null ? { by: null, since: null } : (claim ?? {})),
+    ...toColumns(CLAIM_COLUMNS, claim === null ? { by: null, since: null, platform: null } : (claim ?? {})),
     ...toColumns({ listlyId: LISTLY_ID_COLUMN, createdAt: CREATED_COLUMN }, { listlyId, createdAt }),
   };
 }
@@ -144,6 +146,12 @@ function toPhoto(entry: FileEntry): Photo {
   return { key: createHash("sha256").update(urlPath).digest("hex"), name: entry.name, url };
 }
 
+/** An option somebody added by hand may mean "online", so it must not look publishable. */
+function readListingStatus(page: PageObjectResponse, column: Column): ListingStatus {
+  if (readText(page, column) === null) return "pending";
+  return readOption(page, column, ListingStatusSchema) ?? "check";
+}
+
 function readListing(page: PageObjectResponse, platform: ListingPlatform): Listing {
   const columns = LISTING_COLUMNS[platform];
   return {
@@ -154,7 +162,7 @@ function readListing(page: PageObjectResponse, platform: ListingPlatform): Listi
     description: readText(page, columns.description),
     category_path: readText(page, columns.category_path),
     price_type: readOption(page, columns.price_type, PriceTypeSchema),
-    status: readOption(page, columns.status, ListingStatusSchema) ?? "pending",
+    status: readListingStatus(page, columns.status),
     external_url: readText(page, columns.external_url),
     error: readText(page, columns.error),
     posted_at: readText(page, columns.posted_at),
@@ -172,11 +180,14 @@ function readSale(page: PageObjectResponse): RecordedSale | null {
   return sale.price_cents === null && sale.sold_at === null ? null : sale;
 }
 
-function readClaim(page: PageObjectResponse): Claim | null {
-  const by = readText(page, CLAIM_COLUMNS.by);
-  if (!by) return null;
-  // A name without a date still blocks publishing: ignoring it could post the product twice.
-  return { by, since: readText(page, CLAIM_COLUMNS.since) ?? page.last_edited_time };
+function readClaim(page: PageObjectResponse): RecordedClaim | null {
+  // Any filled part counts: ignoring half a claim could post the product twice.
+  if (Object.values(CLAIM_COLUMNS).every((column) => readText(page, column) === null)) return null;
+  return {
+    by: readText(page, CLAIM_COLUMNS.by),
+    since: readText(page, CLAIM_COLUMNS.since),
+    platform: readOption(page, CLAIM_COLUMNS.platform, ListingPlatformSchema),
+  };
 }
 
 export function fromPage(page: PageObjectResponse): Product {
