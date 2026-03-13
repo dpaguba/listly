@@ -153,6 +153,11 @@ describe("rows filled in by hand", () => {
     expect(product.sold_at).toBe("2026-08-03");
   });
 
+  it("gets times back cut to the minute, as Notion stores them", () => {
+    const product = fromPage(row(toProperties({ createdAt: "2026-08-01T12:34:56.789Z" })));
+    expect(product.created_at).toBe("2026-08-01T12:34:00.000Z");
+  });
+
   it("rounds a euro price to whole cents", () => {
     expect(fromPage(row({ Price: { number: 19.99 } })).price_cents).toBe(1999);
     expect(fromPage(row({ Price: { number: 1.005 } })).price_cents).toBe(100);

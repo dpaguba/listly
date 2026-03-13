@@ -20,7 +20,7 @@ const invalid = () => apiError(400, APIErrorCode.ValidationError);
 
 /** An in-memory data source with the parts of Notion's behaviour the store relies on:
  * text chunk limit, paginated queries, signed URLs that change on every read, and
- * dates that come back with an offset instead of "Z". */
+ * dates that come back cut to the minute and with an offset instead of "Z". */
 export class FakeNotion {
   readonly calls: { method: string; args: Json }[] = [];
   pageSize = 100;
@@ -162,7 +162,7 @@ export class FakeNotion {
         if (!value.name || value.name.includes(",")) throw invalid();
         return { id: value.name, name: value.name, color: "default" };
       case "date":
-        return { start: value.start.replace(/Z$/, "+00:00"), end: null, time_zone: null };
+        return { start: value.start.replace(/:\d\d\.\d{3}Z$/, ":00.000+00:00"), end: null, time_zone: null };
       case "files":
         return value.map((entry: Json) => {
           if (entry.type === "external") return entry;
