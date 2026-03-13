@@ -127,6 +127,7 @@ export interface NewProduct {
   sale?: Partial<Sale>;
 }
 
+/** Notion drops seconds, so a time read back can be up to a minute earlier than the one written. */
 export interface ProductStore {
   /** Newest first. */
   list(status?: ProductStatus): Promise<Product[]>;
