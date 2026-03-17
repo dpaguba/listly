@@ -35,7 +35,8 @@ import {
 const MAX_CHUNK = 2000;
 
 export type Properties = NonNullable<CreatePageParameters["properties"]>;
-export type FileEntry = Extract<PageObjectResponse["properties"][string], { type: "files" }>["files"][number];
+type Property = PageObjectResponse["properties"][string];
+export type FileEntry = Extract<Property, { type: "files" }>["files"][number];
 
 type Value = string | number | null;
 
@@ -107,27 +108,47 @@ function normalizeDate(date: string): string {
   return date.includes("T") ? new Date(date).toISOString() : date;
 }
 
-function readText(page: PageObjectResponse, column: Column): string | null {
+/** Throws when somebody renamed the column or changed its type. Reading it as empty would make
+ * a published listing look unpublished. */
+function readProperty<T extends Property["type"]>(
+  page: PageObjectResponse,
+  column: Column,
+  type: T,
+): Extract<Property, { type: T }> {
   const property = page.properties[column.name];
-  switch (property?.type) {
+  if (!property) throw new Error(`The Notion column "${column.name}" is missing. Was it renamed or deleted?`);
+  if (property.type !== type) {
+    throw new Error(`The Notion column "${column.name}" has the type ${property.type}, expected ${type}`);
+  }
+  return property as Extract<Property, { type: T }>;
+}
+
+function readText(page: PageObjectResponse, column: Column): string | null {
+  switch (column.kind) {
     case "title":
-      return property.title.map((item) => item.plain_text).join("") || null;
-    case "rich_text":
-      return property.rich_text.map((item) => item.plain_text).join("") || null;
+      return joinText(readProperty(page, column, "title").title);
+    case "text":
+      return joinText(readProperty(page, column, "rich_text").rich_text);
     case "select":
-      return property.select?.name ?? null;
-    case "date":
-      return property.date ? normalizeDate(property.date.start) : null;
+      return readProperty(page, column, "select").select?.name ?? null;
+    case "date": {
+      const { date } = readProperty(page, column, "date");
+      return date ? normalizeDate(date.start) : null;
+    }
     case "url":
-      return property.url || null;
+      return readProperty(page, column, "url").url || null;
     default:
-      return null;
+      throw new Error(`${column.name} is not a text column`);
   }
 }
 
+function joinText(items: { plain_text: string }[]): string | null {
+  return items.map((item) => item.plain_text).join("") || null;
+}
+
 function readCents(page: PageObjectResponse, column: Column): number | null {
-  const property = page.properties[column.name];
-  return property?.type === "number" && property.number !== null ? Math.round(property.number * 100) : null;
+  const euros = readProperty(page, column, "number").number;
+  return euros === null ? null : Math.round(euros * 100);
 }
 
 /** Null when the select is empty or holds an option somebody added by hand. */
@@ -136,8 +157,7 @@ function readOption<T extends z.ZodTypeAny>(page: PageObjectResponse, column: Co
 }
 
 export function readFiles(page: PageObjectResponse): FileEntry[] {
-  const property = page.properties[PHOTOS_COLUMN.name];
-  return property?.type === "files" ? property.files : [];
+  return readProperty(page, PHOTOS_COLUMN, "files").files;
 }
 
 function toPhoto(entry: FileEntry): Photo {
@@ -170,14 +190,14 @@ function readListing(page: PageObjectResponse, platform: ListingPlatform): Listi
   };
 }
 
+/** Any filled part counts, also a platform option we do not know. */
 function readSale(page: PageObjectResponse): RecordedSale | null {
-  const sale = {
-    price_cents: readCents(page, SALE_COLUMNS.price_cents),
-    sold_at: readText(page, SALE_COLUMNS.sold_at),
-    platform: readOption(page, SALE_COLUMNS.platform, SalePlatformSchema),
-    sold_by: readText(page, SALE_COLUMNS.sold_by),
-  };
-  return sale.price_cents === null && sale.sold_at === null ? null : sale;
+  const price_cents = readCents(page, SALE_COLUMNS.price_cents);
+  const sold_at = readText(page, SALE_COLUMNS.sold_at);
+  const platformName = readText(page, SALE_COLUMNS.platform);
+  const sold_by = readText(page, SALE_COLUMNS.sold_by);
+  if ([price_cents, sold_at, platformName, sold_by].every((part) => part === null)) return null;
+  return { price_cents, sold_at, platform: readOption(page, SALE_COLUMNS.platform, SalePlatformSchema), sold_by };
 }
 
 function readClaim(page: PageObjectResponse): RecordedClaim | null {
