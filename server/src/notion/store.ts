@@ -54,6 +54,9 @@ export class NotionStore implements ProductStore {
       const response = await this.queue.run(() =>
         this.api.dataSources.query({ data_source_id: this.dataSourceId, page_size: 100, start_cursor }),
       );
+      if (response.request_status?.type === "incomplete") {
+        throw new Error("Notion returned an incomplete product list");
+      }
       products.push(...response.results.map((result) => fromPage(fullPage(result))));
       cursor = response.next_cursor ?? undefined;
     } while (cursor);
@@ -133,12 +136,19 @@ export class NotionStore implements ProductStore {
     return fromPage(fullPage(await this.queue.run(() => this.api.pages.update({ page_id: id, properties }))));
   }
 
-  /** Reads the page right before writing, because old entries are kept only by sending them back
-   * and their signed URLs expire. */
+  /** Every write replaces the whole list, so it must be based on a read made right before it:
+   * a photo added in between would be lost, and the signed URLs of old entries expire. */
   private async appendFiles(id: string, added: UploadedFile[]): Promise<Product> {
-    const existing = readFiles(await this.retrieve(id));
-    checkPhotoCount(existing.length + added.length);
-    return this.update(id, { [PHOTOS_COLUMN.name]: { files: [...existing, ...added] } });
+    const page = await this.queue.runPair(
+      () => this.api.pages.retrieve({ page_id: id }),
+      (current) => {
+        const existing = readFiles(fullPage(current));
+        checkPhotoCount(existing.length + added.length);
+        const properties = { [PHOTOS_COLUMN.name]: { files: [...existing, ...added] } };
+        return this.api.pages.update({ page_id: id, properties });
+      },
+    );
+    return fromPage(fullPage(page));
   }
 
   private async upload(photos: Buffer[]): Promise<UploadedFile[]> {
