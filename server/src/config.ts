@@ -26,9 +26,14 @@ export function loadEnv(): void {
   }
 }
 
+/** An unclosed quote in .env makes a value swallow the lines after it, the token included.
+ * Such a value must stop here: later it would show up in an error message or in Notion. */
 export function requireEnv(name: string): string {
+  const file = path.join(ROOT, ".env");
   const value = process.env[name]?.trim();
-  if (!value) throw new Error(`${name} is not set. Add it to ${path.join(ROOT, ".env")}`);
+  if (!value) throw new Error(`${name} is not set. Add it to ${file}`);
+  const shape = name.startsWith("NOTION_") ? /^[\w-]+$/ : /^[^\r\n]+$/;
+  if (!shape.test(value)) throw new Error(`${name} is malformed. Check its line in ${file}, for example for an unclosed quote`);
   return value;
 }
 
