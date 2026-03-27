@@ -85,6 +85,16 @@ describe("list", () => {
     expect(products.map((product) => product.created_at.slice(8, 10))).toEqual(["03", "02", "01"]);
   });
 
+  it("throws when Notion could not return every row", async () => {
+    notion.addRow();
+    const { query } = notion.api.dataSources;
+    notion.api.dataSources.query = async (args) => ({
+      ...(await query(args)),
+      request_status: { type: "incomplete", incomplete_reason: "query_result_limit_reached" },
+    });
+    await expect(store.list()).rejects.toThrow("incomplete");
+  });
+
   it("filters by status and counts a row without a status as a draft", async () => {
     notion.addRow();
     const sold = notion.addRow({ Status: { select: { name: "sold" } } });
@@ -149,6 +159,45 @@ describe("addPhotos", () => {
     const product = await store.addPhotos(id, [jpeg("mine")]);
     expect(product.photos).toHaveLength(2);
     expect(product.photos[0]!.name).toBe("hers.jpg");
+  });
+
+  describe("when the write cannot go out at once", () => {
+    /** Somebody else adds a photo during every wait of the queue. */
+    const storeWithBusyColleague = (id: string) => {
+      let time = 0;
+      const sleep = async (ms: number) => {
+        notion.addPhotoByHand(id, `hers-${time}.jpg`);
+        time += ms;
+      };
+      const queue = new RequestQueue({ now: () => time, sleep });
+      return { queue, store: new NotionStore({ api: notion.api, dataSourceId: "source", queue }) };
+    };
+
+    it("keeps a photo added during a Retry-After wait and uploads only once", async () => {
+      const { id } = notion.addRow();
+      const { store } = storeWithBusyColleague(id);
+      const { update } = notion.api.pages;
+      let limited = false;
+      notion.api.pages.update = async (args) => {
+        if (limited) return update(args);
+        limited = true;
+        throw apiError(429, APIErrorCode.RateLimited, { "retry-after": "5" });
+      };
+      const product = await store.addPhotos(id, [jpeg("mine")]);
+      expect(product.photos.map((photo) => photo.name)).toEqual(["hers-0.jpg", expect.any(String)]);
+      expect(contents(product.photos)[1]).toBe("jpeg mine");
+      expect(notion.count("fileUploads.send")).toBe(1);
+    });
+
+    it("keeps a photo added while waiting for a free slot", async () => {
+      const { id } = notion.addRow();
+      const { queue, store } = storeWithBusyColleague(id);
+      // With the two upload calls this leaves one slot: enough to read, not enough to write.
+      await Promise.all(Array.from({ length: 177 }, () => queue.run(async () => {})));
+      const product = await store.addPhotos(id, [jpeg("mine")]);
+      expect(product.photos.map((photo) => photo.name)).toEqual(["hers-0.jpg", expect.any(String)]);
+      expect(contents(product.photos)[1]).toBe("jpeg mine");
+    });
   });
 
   it("keeps the photos of two calls made at the same time", async () => {

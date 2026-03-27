@@ -1,6 +1,7 @@
 import type { PageObjectResponse } from "@notionhq/client";
 import { describe, expect, it } from "vitest";
 import { fromPage, toProperties } from "../src/notion/mapping.js";
+import { databaseProperties } from "../src/notion/schema.js";
 import { FakeNotion } from "./fake-notion.js";
 
 const title = (text: string) => ({ Title: { title: [{ text: { content: text } }] } });
@@ -158,6 +159,14 @@ describe("rows filled in by hand", () => {
     expect(product.created_at).toBe("2026-08-01T12:34:00.000Z");
   });
 
+  it.each([
+    ["only the platform", { "Sale platform": { select: { name: "vinted" } } }, { platform: "vinted" }],
+    ["only the seller", { "Sold by": { rich_text: [{ text: { content: "Ben" } }] } }, { sold_by: "Ben" }],
+  ])("reports a sale when %s is known", (_, properties, known) => {
+    const empty = { price_cents: null, sold_at: null, platform: null, sold_by: null };
+    expect(fromPage(row(properties)).sale).toEqual({ ...empty, ...known });
+  });
+
   it("rounds a euro price to whole cents", () => {
     expect(fromPage(row({ Price: { number: 19.99 } })).price_cents).toBe(1999);
     expect(fromPage(row({ Price: { number: 1.005 } })).price_cents).toBe(100);
@@ -181,6 +190,23 @@ describe("rows filled in by hand", () => {
     expect(fromPage(row({ Photos: { files } })).photos).toEqual([
       expect.objectContaining({ name: "x", url: "https://img.test/x.jpg" }),
     ]);
+  });
+});
+
+describe("a changed database", () => {
+  const columns = Object.keys(databaseProperties());
+
+  it.each(columns)("refuses to read a row when the column %s was renamed", (name) => {
+    const page = row(title("Lamp"));
+    page.properties[`${name} (old)`] = page.properties[name]!;
+    delete page.properties[name];
+    expect(() => fromPage(page)).toThrow(`"${name}" is missing`);
+  });
+
+  it.each(columns)("refuses to read a row when the column %s has another type", (name) => {
+    const page = row(title("Lamp"));
+    page.properties[name] = { id: "x", type: "checkbox", checkbox: false };
+    expect(() => fromPage(page)).toThrow(`"${name}" has the type checkbox`);
   });
 });
 

@@ -14,6 +14,25 @@ function fakeClock(): Clock {
   };
 }
 
+/** Sleeps until the test calls wake(). */
+function manualClock(): Clock & { wake(): void } {
+  let time = 0;
+  let wake = () => {};
+  return {
+    now: () => time,
+    sleep: (ms) =>
+      new Promise((resolve) => {
+        wake = () => {
+          time += ms;
+          resolve();
+        };
+      }),
+    wake: () => wake(),
+  };
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
 const rateLimited = (headers?: Record<string, string>) => apiError(429, APIErrorCode.RateLimited, headers);
 
 describe("RequestQueue", () => {
@@ -45,38 +64,91 @@ describe("RequestQueue", () => {
   });
 
   it("waits for Retry-After on 429, then repeats the call and holds back the others", async () => {
-    let time = 0;
-    let wake = () => {};
-    const queue = new RequestQueue({
-      now: () => time,
-      sleep: (ms) =>
-        new Promise((resolve) => {
-          wake = () => {
-            time += ms;
-            resolve();
-          };
-        }),
-    });
-    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    const clock = manualClock();
+    const queue = new RequestQueue(clock);
     const log: [string, number][] = [];
 
     const first = queue.run(async () => {
-      log.push(["first", time]);
+      log.push(["first", clock.now()]);
       if (log.length === 1) throw rateLimited({ "retry-after": "7" });
       return "done";
     });
     await settle();
-    const second = queue.run(async () => void log.push(["second", time]));
+    const second = queue.run(async () => void log.push(["second", clock.now()]));
     await settle();
     expect(log).toEqual([["first", 0]]);
 
-    wake();
+    clock.wake();
     expect(await first).toBe("done");
     await second;
     expect(log).toEqual([
       ["first", 0],
       ["first", 7_000],
       ["second", 7_000],
+    ]);
+  });
+
+  it("starts both calls of a pair without a wait between them, within the limit", async () => {
+    const clock = fakeClock();
+    const queue = new RequestQueue(clock);
+    const starts: number[] = [];
+    const call = async () => void starts.push(clock.now());
+    await Promise.all(Array.from({ length: 179 }, () => queue.run(call)));
+    // The first call takes a while, so the second one starts later than its slot was reserved.
+    const slowCall = async () => {
+      await call();
+      await clock.sleep(5_000);
+    };
+    await queue.runPair(slowCall, call);
+    expect(starts[180]! - starts[179]!).toBe(5_000);
+    await Promise.all(Array.from({ length: 200 }, () => queue.run(call)));
+    for (const start of starts) {
+      expect(starts.filter((t) => t >= start && t <= start + 60_000).length).toBeLessThanOrEqual(180);
+    }
+  });
+
+  it("repeats a pair from its first call after a 429 on the second", async () => {
+    const queue = new RequestQueue(fakeClock());
+    const log: string[] = [];
+    const result = await queue.runPair(
+      async () => log.push("read"),
+      async (read) => {
+        log.push("write");
+        if (log.length === 2) throw rateLimited({ "retry-after": "7" });
+        return read;
+      },
+    );
+    expect(log).toEqual(["read", "write", "read", "write"]);
+    expect(result).toBe(3);
+  });
+
+  it("reads again when another call got a 429 while the pair was reading", async () => {
+    const clock = manualClock();
+    const queue = new RequestQueue(clock);
+    const log: [string, number][] = [];
+    let limited = false;
+    const other = async () => {
+      if (limited) return;
+      limited = true;
+      throw rateLimited({ "retry-after": "7" });
+    };
+    const pair = queue.runPair(
+      async () => {
+        log.push(["read", clock.now()]);
+        if (!limited) void queue.run(other);
+        await settle();
+      },
+      async () => void log.push(["write", clock.now()]),
+    );
+    await settle();
+    await settle();
+    expect(log).toEqual([["read", 0]]);
+    clock.wake();
+    await pair;
+    expect(log).toEqual([
+      ["read", 0],
+      ["read", 7_000],
+      ["write", 7_000],
     ]);
   });
 
