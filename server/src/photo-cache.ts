@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Photo, Product, ProductStore } from "./model.js";
-import { normalizePhoto } from "./photos.js";
+import { isReadyToStore, normalizePhoto } from "./photos.js";
 
 const PARALLEL_DOWNLOADS = 4;
 
@@ -45,7 +45,7 @@ export function createPhotoCache(options: {
     if (await exists(file)) return file;
     return limit(async () => {
       const bytes = await download(photo, reread);
-      const jpeg = isJpeg(bytes) ? bytes : await normalizePhoto(bytes, photo.name);
+      const jpeg = (await isReadyToStore(bytes)) ? bytes : await normalizePhoto(bytes, photo.name);
       await mkdir(dir, { recursive: true });
       // Renamed into place, so that a file under its final name is always complete.
       const partial = `${file}.${randomUUID()}.part`;
@@ -118,10 +118,6 @@ function limiter(size: number) {
       else free++;
     }
   };
-}
-
-function isJpeg(bytes: Buffer): boolean {
-  return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
 function exists(file: string): Promise<boolean> {

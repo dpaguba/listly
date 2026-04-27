@@ -19,6 +19,19 @@ export async function normalizePhoto(input: Buffer, name: string): Promise<Buffe
   }
 }
 
+/** Whether the bytes can be kept as they are: a JPEG that is small enough and carries no EXIF
+ * (with its location), XMP or IPTC. Recompressing such a file would only lose quality. */
+export async function isReadyToStore(input: Buffer): Promise<boolean> {
+  if (input[0] !== 0xff || input[1] !== 0xd8 || input[2] !== 0xff) return false;
+  try {
+    const { exif, xmp, iptc, width, height } = await sharp(input).metadata();
+    return !exif && !xmp && !iptc && Math.max(width, height) <= MAX_SIDE;
+  } catch {
+    // normalizePhoto reports unreadable files by name.
+    return false;
+  }
+}
+
 /** An ISO media file that lists an HEVC image brand. AVIF shares the container but not the brands. */
 function isHeic(input: Buffer): boolean {
   if (input.toString("latin1", 4, 8) !== "ftyp") return false;
