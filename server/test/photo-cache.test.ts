@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import sharp from "sharp";
+import sharp, { type Sharp } from "sharp";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Photo, Product } from "../src/model.js";
 import { createPhotoCache } from "../src/photo-cache.js";
+import { normalizePhoto } from "../src/photos.js";
 
 let jpeg: Buffer;
 let png: Buffer;
@@ -14,8 +16,8 @@ let dir: string;
 
 beforeAll(async () => {
   const image = () => sharp({ create: { width: 8, height: 8, channels: 3, background: "red" } });
-  // A comment a recompression would lose.
-  jpeg = await image().jpeg().withExif({ IFD0: { ImageDescription: "original" } }).toBuffer();
+  // Full quality, so that a recompression would change the bytes.
+  jpeg = await image().jpeg({ quality: 100 }).toBuffer();
   png = await image().png().toBuffer();
 });
 
@@ -46,6 +48,23 @@ function setup(respond: (url: string) => Response | Promise<Response> = () => ok
 /** Old signed URLs are refused, fresh ones work. */
 const expiring = (url: string) => (url.endsWith("old") ? new Response("expired", { status: 403 }) : ok(jpeg));
 
+const blank = (width: number, height: number) =>
+  sharp({ create: { width, height, channels: 3, background: "red" } });
+
+/** The cached bytes of a photo whose download gives these bytes. */
+async function cached(bytes: Buffer): Promise<Buffer> {
+  const { cache } = setup(() => ok(bytes));
+  const item = photo(`${createHash("sha256").update(bytes).digest("hex")}.jpg`);
+  return readFile((await cache.pathFor(product(item), item.key))!);
+}
+
+/** Adds an APP13 segment with a caption, the way photo editors store IPTC. */
+function withIptc(source: Buffer): Buffer {
+  const data = Buffer.from("Photoshop 3.0\x008BIM\x04\x04\x00\x00\x00\x00\x00\x08\x1c\x02\x78\x00\x03cap", "latin1");
+  const header = Buffer.from([0xff, 0xed, 0, data.length + 2]);
+  return Buffer.concat([source.subarray(0, 2), header, data, source.subarray(2)]);
+}
+
 const files = () => readdir(dir).catch(() => []);
 
 describe("ensureCached", () => {
@@ -58,6 +77,48 @@ describe("ensureCached", () => {
     expect(paths.every((file) => path.isAbsolute(file))).toBe(true);
     expect(await readFile(paths[0]!)).toEqual(jpeg);
     expect(await readFile(paths[1]!)).toEqual(second);
+  });
+
+  it.each([
+    ["no metadata", (image: Sharp) => image],
+    ["only a colour profile", (image: Sharp) => image.withIccProfile("p3")],
+  ])("stores a JPEG of 2000 px with %s untouched", async (_, prepare) => {
+    const original = await prepare(blank(2000, 1000)).jpeg({ quality: 100 }).toBuffer();
+    expect(await cached(original)).toEqual(original);
+  });
+
+  it.each([
+    ["normalized JPEG", () => sharp({ create: { width: 3000, height: 100, channels: 3, background: "red" } }).jpeg().toBuffer()],
+    ["normalized HEIC", async () => readFileSync(new URL("./fixtures/upright.heic", import.meta.url))],
+    ["normalized rotated HEIC", async () => readFileSync(new URL("./fixtures/rotated.heic", import.meta.url))],
+  ])("keeps a %s, as Listly stores it, byte for byte", async (_, source) => {
+    const stored = await normalizePhoto(await source(), "a");
+    expect(await cached(stored)).toEqual(stored);
+  });
+
+  it("removes the location from a JPEG added by hand and keeps it upright", async () => {
+    const original = await blank(64, 32)
+      .jpeg()
+      .withExif({ IFD3: { GPSLatitudeRef: "N", GPSLatitude: "52/1 31/1 0/1" } })
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+    expect((await sharp(original).metadata()).exif).toBeDefined();
+    const { exif, orientation, width, height } = await sharp(await cached(original)).metadata();
+    expect({ exif, orientation, width, height }).toEqual({ width: 32, height: 64 });
+  });
+
+  it.each([
+    ["XMP", () => blank(8, 8).jpeg().withXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/"></x:xmpmeta>').toBuffer(), "xmp"],
+    ["IPTC", async () => withIptc(await blank(8, 8).jpeg().toBuffer()), "iptc"],
+  ] as const)("removes %s from a JPEG added by hand", async (_, source, field) => {
+    const original = await source();
+    expect((await sharp(original).metadata())[field]).toBeDefined();
+    expect((await sharp(await cached(original)).metadata())[field]).toBeUndefined();
+  });
+
+  it("shrinks a large JPEG added by hand", async () => {
+    const { width, height } = await sharp(await cached(await blank(4000, 3000).jpeg().toBuffer())).metadata();
+    expect({ width, height }).toEqual({ width: 2000, height: 1500 });
   });
 
   it("converts another format to JPEG, whatever the name says", async () => {
