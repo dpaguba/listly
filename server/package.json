@@ -3,13 +3,18 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts --dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "setup:notion": "tsx src/notion/setup.ts"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.13",
     "@notionhq/client": "^5.35.2",
     "heic-convert": "^2.1.0",
+    "hono": "^5.0.5",
+    "open": "^11.0.4",
     "sharp": "^0.35.6",
     "zod": "^3.25.76"
   },
@@ -19,6 +24,6 @@
     "playwright": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^5.7.0",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   }
 }

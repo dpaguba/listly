@@ -7,11 +7,16 @@
     "frontend"
   ],
   "scripts": {
+    "start": "npm run build -w frontend && npm run start -w server",
+    "dev": "concurrently -k -n server,page \"npm run dev -w server\" \"npm run dev -w frontend\"",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "setup:notion": "npm run setup:notion -w server --"
   },
   "engines": {
     "node": ">=22.13"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
   }
 }
