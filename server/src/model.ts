@@ -136,6 +136,12 @@ export interface ProductStore {
   create(input: NewProduct): Promise<Product>;
   patch(id: string, patch: ProductPatch): Promise<Product>;
   patchListing(id: string, platform: ListingPlatform, patch: ListingPatch): Promise<Product>;
+  /** Both at once: either everything is written or nothing. */
+  patchWithListings(
+    id: string,
+    fields: ProductPatch,
+    listings: Partial<Record<ListingPlatform, ListingPatch>>,
+  ): Promise<Product>;
   /** Appends JPEG photos after the existing ones. */
   addPhotos(id: string, photos: Buffer[]): Promise<Product>;
   /** Also sets the product status to "sold". */

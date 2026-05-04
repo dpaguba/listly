@@ -19,7 +19,7 @@ import { PHOTOS_COLUMN } from "./schema.js";
 /** The part of the Notion client the store uses. */
 export interface NotionApi {
   pages: Pick<Client["pages"], "create" | "retrieve" | "update">;
-  dataSources: Pick<Client["dataSources"], "query">;
+  dataSources: Pick<Client["dataSources"], "query" | "retrieve">;
   fileUploads: Pick<Client["fileUploads"], "create" | "send">;
 }
 
@@ -104,6 +104,14 @@ export class NotionStore implements ProductStore {
 
   patchListing(id: string, platform: ListingPlatform, patch: ListingPatch): Promise<Product> {
     return this.update(id, toProperties({ listings: { [platform]: patch } }));
+  }
+
+  patchWithListings(
+    id: string,
+    fields: ProductPatch,
+    listings: Partial<Record<ListingPlatform, ListingPatch>>,
+  ): Promise<Product> {
+    return this.update(id, toProperties({ fields, listings }));
   }
 
   async addPhotos(id: string, photos: Buffer[]): Promise<Product> {
