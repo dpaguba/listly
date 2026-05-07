@@ -1,0 +1,312 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { streamSSE } from "hono/streaming";
+import { z } from "zod";
+import type { ProductEvents } from "./events.js";
+import {
+  ListingPatchSchema,
+  ListingPlatformSchema,
+  MAX_PHOTOS,
+  ProductPatchSchema,
+  ProductStatusSchema,
+  type Product,
+  type ProductStore,
+} from "./model.js";
+import type { PhotoCache } from "./photo-cache.js";
+import { fillPhotoFolder } from "./photo-folder.js";
+import { buildPrompt, draftChanges, parseDraft, type Draft } from "./prompt.js";
+import type { Publisher } from "./publish.js";
+import { SettingsSchema, type SettingsStore } from "./settings.js";
+
+export interface AppDeps {
+  store: ProductStore;
+  photoCache: PhotoCache;
+  normalizePhoto(input: Buffer, name: string): Promise<Buffer>;
+  settings: SettingsStore;
+  publisher: Publisher;
+  events: ProductEvents;
+  /** Shows a folder in the Finder or the Explorer. */
+  openFolder(folder: string): Promise<unknown>;
+  /** Without a built frontend only the API is served. */
+  dirs: { categories: string; photoFolders: string; frontend: string | null };
+  port: number;
+  /** Further origins the page may come from, which is Vite during development. */
+  devOrigins?: string[];
+}
+
+/** "sold" and "published" are set by recording a sale and by publishing. */
+const ProductChangeSchema = ProductPatchSchema.extend({ status: z.enum(["draft", "ready", "archived"]).optional() }).strict();
+/** The rest of a listing is the result of publishing. */
+const ListingChangeSchema = ListingPatchSchema.omit({ status: true, external_url: true, posted_at: true }).strict();
+const DraftRequestSchema = z.object({ json: z.string() });
+
+export function createApp(deps: AppDeps): Hono {
+  const { store, events } = deps;
+  const app = new Hono();
+
+  /** Products as last read. The photo route uses them, so that a page full of photos does not
+   * cost one Notion request each. */
+  const known = new Map<string, Promise<Product | null>>();
+
+  function remember(product: Product): Product {
+    known.set(product.id, Promise.resolve(product));
+    return product;
+  }
+
+  async function read(id: string): Promise<Product> {
+    const reading = store.get(id);
+    known.set(id, reading);
+    try {
+      const product = await reading;
+      if (product) return product;
+    } catch (error) {
+      if (known.get(id) === reading) known.delete(id);
+      throw error;
+    }
+    if (known.get(id) === reading) known.delete(id);
+    throw fail(404, "This product no longer exists");
+  }
+
+  function changed(product: Product): Product {
+    events.emit(product.id);
+    return remember(product);
+  }
+
+  async function normalizeAll(files: File[]): Promise<Buffer[]> {
+    const photos: Buffer[] = [];
+    for (const file of files) {
+      const input = Buffer.from(await file.arrayBuffer());
+      photos.push(
+        await deps.normalizePhoto(input, file.name).catch((error: Error) => {
+          throw fail(400, error.message);
+        }),
+      );
+    }
+    return photos;
+  }
+
+  app.use(ownPageOnly(deps.port, deps.devOrigins ?? []));
+  app.onError((error, c) => {
+    const status = error instanceof HTTPException ? error.status : 500;
+    return c.json({ error: messageFor(error) }, status);
+  });
+
+  app.use("/api/products/:id{.+}", async (c, next) => {
+    // The ID becomes part of a Notion URL and of a folder name.
+    const id = c.req.path.split("/")[3] ?? "";
+    if (!/^[\w-]+$/.test(id)) throw fail(404, "This product no longer exists");
+    await next();
+  });
+
+  app.get("/api/products", async (c) => {
+    const status = check(ProductStatusSchema.optional(), c.req.query("status") || undefined);
+    const products = await store.list(status);
+    return c.json(products.map(remember).map(forPage));
+  });
+
+  app.post("/api/products", async (c) => {
+    const form = await readForm(c);
+    if (form.files.length === 0) throw fail(400, "Add at least one photo");
+    checkPhotoCount(form.files.length);
+    // Every photo must be readable before anything reaches Notion.
+    const photos = await normalizeAll(form.files);
+    return c.json(forPage(changed(await store.create({ notes: form.notes, photos }))), 201);
+  });
+
+  app.get("/api/products/:id", async (c) => c.json(forPage(await read(c.req.param("id")))));
+
+  app.patch("/api/products/:id", async (c) => {
+    const id = c.req.param("id");
+    const patch = check(ProductChangeSchema, await readJson(c));
+    if (patch.status) {
+      const { status } = await read(id);
+      if (status === "sold" || status === "published") throw fail(409, `This product is ${status}, so its status cannot be changed`);
+    }
+    return c.json(forPage(changed(await store.patch(id, patch))));
+  });
+
+  app.delete("/api/products/:id", async (c) => {
+    const product = await read(c.req.param("id"));
+    const reason = whyKept(product);
+    if (reason) throw fail(409, reason);
+    await store.trash(product.id);
+    known.delete(product.id);
+    events.emit(product.id);
+    return c.body(null, 204);
+  });
+
+  app.post("/api/products/:id/photos", async (c) => {
+    const { files } = await readForm(c);
+    const { id, photos: existing } = await read(c.req.param("id"));
+    checkPhotoCount(existing.length + files.length);
+    return c.json(forPage(changed(await store.addPhotos(id, await normalizeAll(files)))));
+  });
+
+  app.get("/api/products/:id/photos/:key", async (c) => {
+    const { id, key } = c.req.param();
+    const last = await (known.get(id) ?? read(id));
+    // A photo added in Notion since then shows up only after another read.
+    const product = last?.photos.some((photo) => photo.key === key) ? last : await read(id);
+    const file = await deps.photoCache.pathFor(product, key);
+    if (!file) throw fail(404, "This photo is no longer on the product");
+    // The key belongs to one upload, so the picture behind it never changes.
+    c.header("Cache-Control", "private, max-age=31536000, immutable");
+    c.header("Content-Type", "image/jpeg");
+    return c.body(new Uint8Array(await readFile(file)));
+  });
+
+  app.get("/api/products/:id/prompt", async (c) => {
+    const product = await read(c.req.param("id"));
+    return c.json({ prompt: await buildPrompt(product, deps.dirs.categories), photo_count: product.photos.length });
+  });
+
+  app.post("/api/products/:id/draft", async (c) => {
+    const draft = readDraft(check(DraftRequestSchema, await readJson(c)).json);
+    const { id, status } = await read(c.req.param("id"));
+    const { fields, listings } = draftChanges(draft);
+    // A new text does not make a sold or published product unsold.
+    if (status === "draft") fields.status = "ready";
+    return c.json(forPage(changed(await store.patchWithListings(id, fields, listings))));
+  });
+
+  app.patch("/api/products/:id/listings/:platform", async (c) => {
+    const platform = ListingPlatformSchema.safeParse(c.req.param("platform"));
+    if (!platform.success) throw fail(404, "There is no such platform");
+    const patch = check(ListingChangeSchema, await readJson(c));
+    return c.json(forPage(changed(await store.patchListing(c.req.param("id"), platform.data, patch))));
+  });
+
+  app.post("/api/products/:id/open-folder", async (c) => {
+    const product = await read(c.req.param("id"));
+    if (product.photos.length === 0) throw fail(409, "This product has no photos");
+    const folder = path.join(deps.dirs.photoFolders, product.id);
+    await fillPhotoFolder(folder, await deps.photoCache.ensureCached(product));
+    await deps.openFolder(folder);
+    return c.json({ folder });
+  });
+
+  app.get("/api/settings", async (c) => c.json(await deps.settings.read()));
+
+  app.put("/api/settings", async (c) => {
+    const settings = await deps.settings.write(check(SettingsSchema, await readJson(c)));
+    return c.json({ settings, warning: null });
+  });
+
+  app.get("/api/events", (c) =>
+    streamSSE(c, async (stream) => {
+      await new Promise<void>((resolve) => {
+        const unsubscribe = events.subscribe((productId) => {
+          void stream.writeSSE({ data: JSON.stringify({ productId }) });
+        });
+        stream.onAbort(() => {
+          unsubscribe();
+          resolve();
+        });
+      });
+    }),
+  );
+
+  app.all("/api/*", () => {
+    throw fail(404, "There is no such address");
+  });
+  if (deps.dirs.frontend) app.use(serveStatic({ root: deps.dirs.frontend }));
+
+  return app;
+}
+
+/** Keeps other websites out. They can make this browser send requests here, and with a DNS trick
+ * even under a name of their own, which is why the Host is checked too. */
+function ownPageOnly(port: number, devOrigins: string[]): MiddlewareHandler {
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const origins = [...hosts.map((host) => `http://${host}`), ...devOrigins];
+  return async (c, next) => {
+    const origin = c.req.header("Origin");
+    const site = c.req.header("Sec-Fetch-Site");
+    const reads = c.req.method === "GET" || c.req.method === "HEAD";
+    const allowed =
+      hosts.includes(c.req.header("Host") ?? "") &&
+      (origin === undefined
+        ? site === "same-origin" || (reads && isOwnRead(c.req.path, site))
+        : origins.includes(origin));
+    if (!allowed) throw fail(403, "Listly answers only its own page");
+    await next();
+    c.header("Content-Security-Policy", "frame-ancestors 'none'");
+    c.header("X-Content-Type-Options", "nosniff");
+  };
+}
+
+/** A read without an Origin. Anybody may link to the page, but the API is not for other sites,
+ * not even as an image. "none" is an address typed by the person. */
+function isOwnRead(url: string, site: string | undefined): boolean {
+  return site === undefined || site === "none" || !url.startsWith("/api/");
+}
+
+function whyKept(product: Product): string | null {
+  if (product.status !== "draft" && product.status !== "ready") {
+    return `This product is ${product.status}. Only drafts and ready products can be deleted.`;
+  }
+  if (product.claim) return `This product is being published by ${product.claim.by ?? "somebody"}.`;
+  if (product.listings.some(({ status }) => status === "published" || status === "check")) {
+    return "This product is or may be online. Take its listing down first.";
+  }
+  return null;
+}
+
+/** The product as the page gets it: the signed photo URLs stay on the server. */
+function forPage(product: Product) {
+  return { ...product, photos: product.photos.map(({ key, name }) => ({ key, name })) };
+}
+
+function fail(status: 400 | 403 | 404 | 409, message: string): HTTPException {
+  return new HTTPException(status, { message });
+}
+
+function messageFor(error: Error): string {
+  if (error.message === "fetch failed") return "Could not reach Notion. Check the internet connection.";
+  // Notion can quote a photo URL, and its query is a signature that gives access.
+  return error.message.replace(/(https?:\/\/[^\s"'`?]+)\?[^\s"'`]*/g, "$1");
+}
+
+function check<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const issues = result.error.issues.map((issue) => [...issue.path, issue.message].join(": "));
+  throw fail(400, issues.join("\n"));
+}
+
+async function readJson(c: Context): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    throw fail(400, "The request is not valid JSON");
+  }
+}
+
+async function readForm(c: Context): Promise<{ notes: string | null; files: File[] }> {
+  let form: FormData;
+  try {
+    form = await c.req.formData();
+  } catch {
+    throw fail(400, "The photos did not arrive completely. Try again.");
+  }
+  const notes = form.get("notes");
+  return {
+    notes: (typeof notes === "string" && notes.trim()) || null,
+    files: form.getAll("files").filter((entry): entry is File => entry instanceof File),
+  };
+}
+
+function readDraft(json: string): Draft {
+  try {
+    return parseDraft(json);
+  } catch (error) {
+    throw fail(400, (error as Error).message);
+  }
+}
+
+function checkPhotoCount(count: number): void {
+  if (count > MAX_PHOTOS) throw fail(400, `A product can have at most ${MAX_PHOTOS} photos, this would make ${count}`);
+}
