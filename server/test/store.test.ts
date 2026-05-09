@@ -231,3 +231,18 @@ describe("sale and claim", () => {
     expect(Object.keys(lastUpdate().properties).sort()).toEqual(["Publishing by", "Publishing on", "Publishing since"]);
   });
 });
+
+describe("patchWithListings", () => {
+  it("writes the product and both listings in one call", async () => {
+    const { id } = await store.create({ notes: "keep", photos: [] });
+    const before = notion.count("pages.update");
+    const product = await store.patchWithListings(
+      id,
+      { title: "Lamp" },
+      { kleinanzeigen: { description: "KA" }, vinted: { description: "V" } },
+    );
+    expect(notion.count("pages.update")).toBe(before + 1);
+    expect(product).toMatchObject({ title: "Lamp", notes: "keep" });
+    expect(product.listings.map((listing) => listing.description)).toEqual(["KA", "V"]);
+  });
+});

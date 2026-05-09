@@ -1,0 +1,465 @@
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { APIErrorCode } from "@notionhq/client";
+import sharp from "sharp";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app.js";
+import { createProductEvents } from "../src/events.js";
+import { ProductStatusSchema, type ListingStatus, type ProductStatus } from "../src/model.js";
+import { RequestQueue } from "../src/notion/queue.js";
+import { NotionStore } from "../src/notion/store.js";
+import { createPhotoCache } from "../src/photo-cache.js";
+import { createSettings } from "../src/settings.js";
+import { apiError, FakeNotion } from "./fake-notion.js";
+
+const PORT = 4310;
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+const DEV_ORIGIN = "http://127.0.0.1:5183";
+
+/** Photos that differ, so that their order can be checked. */
+let jpegs: Buffer[];
+beforeAll(async () => {
+  jpegs = await Promise.all(
+    [10, 20, 30].map((width) =>
+      sharp({ create: { width, height: 10, channels: 3, background: "red" } }).jpeg().toBuffer(),
+    ),
+  );
+});
+
+let dir: string;
+let notion: FakeNotion;
+let store: NotionStore;
+let app: ReturnType<typeof createApp>;
+const openFolder = vi.fn(async (_folder: string) => {});
+const download = vi.fn(async (url: string) => new Response(new Uint8Array(notion.download(url)!)));
+
+function startApp() {
+  return createApp({
+    store,
+    photoCache: createPhotoCache({ dir: path.join(dir, "cache"), store, fetch: download as unknown as typeof fetch }),
+    normalizePhoto: async (input, name) => {
+      if (input.toString() === "broken") throw new Error(`${name} is not a photo that can be read`);
+      return input;
+    },
+    settings: createSettings(path.join(dir, "settings.json")),
+    publisher: { publish: async () => {}, isBusy: () => false },
+    events: createProductEvents(),
+    openFolder,
+    dirs: { categories: path.join(dir, "categories"), photoFolders: path.join(dir, "folders"), frontend: path.join(dir, "dist") },
+    port: PORT,
+    devOrigins: [DEV_ORIGIN],
+  });
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  dir = await mkdtemp(path.join(tmpdir(), "listly-app-"));
+  await mkdir(path.join(dir, "dist"));
+  await writeFile(path.join(dir, "dist", "index.html"), "<title>Listly</title>");
+  notion = new FakeNotion();
+  store = new NotionStore({ api: notion.api, dataSourceId: "source", queue: new RequestQueue() });
+  app = startApp();
+});
+afterEach(() => rm(dir, { recursive: true }));
+
+interface Options {
+  json?: unknown;
+  body?: BodyInit;
+  headers?: Record<string, string | null>;
+}
+
+/** A request as the own page sends it. A null header is left out. */
+function call(method: string, url: string, { json, body, headers = {} }: Options = {}) {
+  const all: Record<string, string | null> = { Host: `127.0.0.1:${PORT}`, Origin: method === "GET" ? null : ORIGIN };
+  if (json !== undefined) all["Content-Type"] = "application/json";
+  const sent = Object.entries({ ...all, ...headers }).filter((entry): entry is [string, string] => entry[1] !== null);
+  return app.request(ORIGIN + url, {
+    method,
+    headers: sent,
+    body: json === undefined ? body : JSON.stringify(json),
+  });
+}
+
+function form(files: (Buffer | string)[], notes?: string): FormData {
+  const data = new FormData();
+  if (notes !== undefined) data.append("notes", notes);
+  files.forEach((file, i) => data.append("files", new File([new Uint8Array(Buffer.from(file))], `photo-${i + 1}.jpg`)));
+  return data;
+}
+
+const errorOf = async (response: Response) => ((await response.json()) as { error: string }).error;
+
+const newProduct = (status: ProductStatus = "draft", photos: Buffer[] = []) =>
+  store.create({ notes: null, photos, fields: { title: "Lamp", status } });
+
+describe("access", () => {
+  it.each(["evil.test", "evil.test:4310", "127.0.0.1:9999", null])("refuses the host %s", async (host) => {
+    for (const url of ["/api/products", "/"]) {
+      expect((await call("GET", url, { headers: { Host: host } })).status).toBe(403);
+    }
+  });
+
+  it("answers under both local names", async () => {
+    for (const name of ["127.0.0.1", "localhost"]) {
+      const headers = { Host: `${name}:${PORT}`, Origin: `http://${name}:${PORT}` };
+      expect((await call("PUT", "/api/settings", { json: {}, headers })).status).toBe(400);
+      expect((await call("GET", "/api/products", { headers })).status).toBe(200);
+    }
+  });
+
+  it.each<Record<string, string | null>>([
+    { Origin: "https://evil.test" },
+    { Origin: "null" },
+    { Origin: "http://127.0.0.1:3000" },
+    { Origin: "https://evil.test", "Sec-Fetch-Site": "same-origin" },
+    { Origin: null },
+    { Origin: null, "Sec-Fetch-Site": "cross-site" },
+    { Origin: null, "Sec-Fetch-Site": "same-site" },
+    { Origin: null, "Sec-Fetch-Site": "none" },
+  ])("refuses a change with %j", async (headers) => {
+    const { id } = await newProduct();
+    const changes = [
+      call("DELETE", `/api/products/${id}`, { headers }),
+      call("PATCH", `/api/products/${id}`, { json: { title: "Hacked" }, headers }),
+      call("POST", "/api/products", { body: form(jpegs), headers }),
+      call("POST", `/api/products/${id}/open-folder`, { headers }),
+    ];
+    for (const response of await Promise.all(changes)) expect(response.status).toBe(403);
+    expect(await store.list()).toMatchObject([{ id, title: "Lamp" }]);
+  });
+
+  it("allows a change from the dev server, and one without Origin from the own page", async () => {
+    const { id } = await newProduct();
+    const url = `/api/products/${id}`;
+    expect((await call("PATCH", url, { json: { brand: "A" }, headers: { Origin: DEV_ORIGIN } })).status).toBe(200);
+    const headers = { Origin: null, "Sec-Fetch-Site": "same-origin" };
+    expect((await call("PATCH", url, { json: { brand: "B" }, headers })).status).toBe(200);
+  });
+
+  it("does not let other sites read or embed anything", async () => {
+    expect((await call("GET", "/api/products", { headers: { Origin: "https://evil.test" } })).status).toBe(403);
+    expect((await call("GET", "/api/products", { headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
+    const page = await call("GET", "/");
+    expect(await page.text()).toContain("Listly");
+    expect(page.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
+    expect(page.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+});
+
+describe("products", () => {
+  it("lists them, filtered by status, without signed photo URLs", async () => {
+    await newProduct("draft", jpegs);
+    const ready = await newProduct("ready");
+    const all = await call("GET", "/api/products");
+    const text = await all.text();
+    expect(JSON.parse(text)).toHaveLength(2);
+    expect(text).not.toMatch(/signature|files\.test/);
+    expect(await (await call("GET", "/api/products?status=ready")).json()).toMatchObject([{ id: ready.id }]);
+    expect((await call("GET", "/api/products?status=odd")).status).toBe(400);
+  });
+
+  it("creates one with its photos in order", async () => {
+    const response = await call("POST", "/api/products", { body: form(jpegs, " from the attic ") });
+    expect(response.status).toBe(201);
+    const text = await response.text();
+    expect(text).not.toMatch(/signature|files\.test/);
+    const created = JSON.parse(text);
+    expect(created).toMatchObject({ status: "draft", notes: "from the attic" });
+    const stored = (await store.get(created.id))!;
+    expect(stored.photos.map((photo) => notion.download(photo.url))).toEqual(jpegs);
+  });
+
+  it.each([
+    ["21 photos", () => Array<Buffer>(21).fill(jpegs[0]!), "20 photos"],
+    ["no photo", () => [], "at least one photo"],
+    ["a bad photo among good ones", () => [jpegs[0]!, "broken", jpegs[1]!], "photo-2.jpg"],
+  ])("creates nothing for %s", async (_name, files, message) => {
+    const response = await call("POST", "/api/products", { body: form(files()) });
+    expect(response.status).toBe(400);
+    expect(await errorOf(response)).toContain(message);
+    expect(notion.calls).toEqual([]);
+  });
+
+  it("reads one, and says when it is gone", async () => {
+    const { id } = await newProduct();
+    expect(await (await call("GET", `/api/products/${id}`)).json()).toMatchObject({ id, title: "Lamp" });
+    const missing = await call("GET", "/api/products/page-999");
+    expect(missing.status).toBe(404);
+    expect(await errorOf(missing)).toBe("This product no longer exists");
+  });
+
+  it("never passes an odd id on to Notion", async () => {
+    for (const id of ["..%2Fusers", "a%3Fb", "%2E%2E"]) {
+      expect((await call("GET", `/api/products/${id}`)).status).toBe(404);
+      expect((await call("PATCH", `/api/products/${id}`, { json: { title: "x" } })).status).toBe(404);
+    }
+    expect(notion.calls).toEqual([]);
+  });
+
+  it("changes fields", async () => {
+    const { id } = await newProduct();
+    const response = await call("PATCH", `/api/products/${id}`, { json: { title: "Lampe", price_cents: 1250 } });
+    expect(await response.json()).toMatchObject({ title: "Lampe", price_cents: 1250 });
+  });
+
+  it.each([{ status: "sold" }, { status: "published" }, { sale: {} }, { price_cents: "12" }])(
+    "refuses the change %j",
+    async (json) => {
+      const { id } = await newProduct();
+      expect((await call("PATCH", `/api/products/${id}`, { json })).status).toBe(400);
+      expect(await store.get(id)).toMatchObject({ status: "draft", price_cents: null });
+    },
+  );
+
+  it.each(["sold", "published"] as const)("does not turn a %s product back into a draft", async (status) => {
+    const { id } = await newProduct(status);
+    expect((await call("PATCH", `/api/products/${id}`, { json: { status: "draft" } })).status).toBe(409);
+    expect((await call("PATCH", `/api/products/${id}`, { json: { brand: "Ikea" } })).status).toBe(200);
+    expect(await store.get(id)).toMatchObject({ status, brand: "Ikea" });
+  });
+
+  it("says when the request is not JSON", async () => {
+    const { id } = await newProduct();
+    const response = await call("PATCH", `/api/products/${id}`, { body: "{" });
+    expect(response.status).toBe(400);
+    expect(await errorOf(response)).toBe("The request is not valid JSON");
+  });
+});
+
+describe("deleting", () => {
+  const remove = (id: string) => call("DELETE", `/api/products/${id}`);
+
+  it.each(ProductStatusSchema.options)("follows the rule for the status %s", async (status) => {
+    const { id } = await newProduct(status);
+    const allowed = status === "draft" || status === "ready";
+    expect((await remove(id)).status).toBe(allowed ? 204 : 409);
+    expect(notion.isTrashed(id)).toBe(allowed);
+  });
+
+  it.each<[ListingStatus, number]>([
+    ["pending", 204],
+    ["failed", 204],
+    ["published", 409],
+    ["check", 409],
+  ])("with a %s listing answers %i", async (status, expected) => {
+    for (const platform of ["kleinanzeigen", "vinted"] as const) {
+      const { id } = await newProduct("ready");
+      await store.patchListing(id, platform, { status });
+      expect((await remove(id)).status).toBe(expected);
+      expect(notion.isTrashed(id)).toBe(expected === 204);
+    }
+  });
+
+  it("refuses while somebody is publishing it", async () => {
+    const { id } = await newProduct("ready");
+    await store.setClaim(id, { by: "Mia", since: "2026-12-24T10:00:00.000Z", platform: "vinted" });
+    const response = await remove(id);
+    expect(response.status).toBe(409);
+    expect(await errorOf(response)).toContain("Mia");
+    expect(notion.isTrashed(id)).toBe(false);
+  });
+});
+
+describe("listings", () => {
+  it("changes the texts of one platform", async () => {
+    const { id } = await newProduct();
+    const response = await call("PATCH", `/api/products/${id}/listings/vinted`, { json: { description: "Text" } });
+    expect(response.status).toBe(200);
+    expect((await store.get(id))!.listings.map((listing) => listing.description)).toEqual([null, "Text"]);
+  });
+
+  it.each([{ status: "published" }, { external_url: "https://x.test" }, { posted_at: "2026-12-24" }])(
+    "refuses %j",
+    async (json) => {
+      const { id } = await newProduct();
+      const before = notion.count("pages.update");
+      expect((await call("PATCH", `/api/products/${id}/listings/vinted`, { json })).status).toBe(400);
+      expect(notion.count("pages.update")).toBe(before);
+    },
+  );
+
+  it("knows only the two platforms", async () => {
+    const { id } = await newProduct();
+    expect((await call("PATCH", `/api/products/${id}/listings/ebay`, { json: {} })).status).toBe(404);
+  });
+});
+
+describe("photos", () => {
+  it("serves them without asking Notion about the product each time", async () => {
+    const { id } = await newProduct("draft", jpegs);
+    const product = (await (await call("GET", `/api/products/${id}`)).json()) as { photos: { key: string }[] };
+    const reads = notion.count("pages.retrieve");
+    const bodies = await Promise.all(
+      product.photos.map(async ({ key }) => {
+        const response = await call("GET", `/api/products/${id}/photos/${key}`);
+        expect(response.headers.get("Content-Type")).toBe("image/jpeg");
+        return Buffer.from(await response.arrayBuffer());
+      }),
+    );
+    expect(bodies).toEqual(jpegs);
+    expect(notion.count("pages.retrieve")).toBe(reads);
+  });
+
+  it("reads the product once when many photos are asked for after a restart", async () => {
+    const { id, photos } = await newProduct("draft", jpegs);
+    const responses = await Promise.all(photos.map(({ key }) => call("GET", `/api/products/${id}/photos/${key}`)));
+    expect(responses.map((response) => response.status)).toEqual([200, 200, 200]);
+    expect(notion.count("pages.retrieve")).toBe(1);
+  });
+
+  it("finds a photo added in Notion after the last read", async () => {
+    const { id } = await newProduct("draft", jpegs.slice(0, 1));
+    await call("GET", `/api/products/${id}`);
+    const { photos } = await store.addPhotos(id, jpegs.slice(1, 2));
+    expect((await call("GET", `/api/products/${id}/photos/${photos[1]!.key}`)).status).toBe(200);
+  });
+
+  it("answers 404 for a photo the product does not have", async () => {
+    const { id } = await newProduct();
+    expect((await call("GET", `/api/products/${id}/photos/abc`)).status).toBe(404);
+  });
+
+  it("adds photos after the existing ones", async () => {
+    const { id } = await newProduct("draft", jpegs.slice(0, 1));
+    const response = await call("POST", `/api/products/${id}/photos`, { body: form(jpegs.slice(1)) });
+    expect(response.status).toBe(200);
+    const { photos } = (await store.get(id))!;
+    expect(photos.map((photo) => notion.download(photo.url))).toEqual(jpegs);
+  });
+
+  it("adds none when there would be more than 20, or one is bad", async () => {
+    const { id } = await newProduct("draft", jpegs);
+    const uploads = notion.count("fileUploads.create");
+    const many = await call("POST", `/api/products/${id}/photos`, { body: form(Array(18).fill(jpegs[0])) });
+    expect(many.status).toBe(400);
+    const bad = await call("POST", `/api/products/${id}/photos`, { body: form([jpegs[0]!, "broken"]) });
+    expect(await errorOf(bad)).toContain("photo-2.jpg");
+    expect(notion.count("fileUploads.create")).toBe(uploads);
+  });
+
+  it("puts them into a folder in photo order and opens it", async () => {
+    const { id } = await newProduct("draft", jpegs);
+    const folder = path.join(dir, "folders", id);
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, "07.jpg"), "from an earlier visit");
+    const response = await call("POST", `/api/products/${id}/open-folder`);
+    expect(await response.json()).toEqual({ folder });
+    expect((await readdir(folder)).sort()).toEqual(["01.jpg", "02.jpg", "03.jpg"]);
+    expect(await Promise.all(["01.jpg", "02.jpg", "03.jpg"].map((name) => readFile(path.join(folder, name))))).toEqual(jpegs);
+    expect(openFolder).toHaveBeenCalledExactlyOnceWith(folder);
+  });
+
+  it("opens no folder for a product without photos", async () => {
+    const { id } = await newProduct();
+    expect((await call("POST", `/api/products/${id}/open-folder`)).status).toBe(409);
+    expect(openFolder).not.toHaveBeenCalled();
+  });
+});
+
+describe("Claude", () => {
+  const draft = { title: "Levis 501", description: "Zwei Jahre getragen, keine Löcher." };
+  const apply = (id: string, json: string) => call("POST", `/api/products/${id}/draft`, { json: { json } });
+
+  it("builds the prompt", async () => {
+    const { id } = await newProduct("draft", jpegs);
+    const body = await (await call("GET", `/api/products/${id}/prompt`)).json();
+    expect(body).toEqual({ prompt: expect.stringContaining("Ich häng dir 3 Fotos"), photo_count: 3 });
+  });
+
+  it("applies an answer in one write", async () => {
+    const { id } = await newProduct();
+    const response = await apply(id, JSON.stringify(draft));
+    expect(await response.json()).toMatchObject({ title: "Levis 501", status: "ready" });
+    expect(notion.count("pages.update")).toBe(1);
+    expect((await store.get(id))!.listings.map((listing) => listing.description)).toEqual([
+      draft.description,
+      draft.description,
+    ]);
+  });
+
+  it("changes nothing for an answer that does not fit", async () => {
+    const { id } = await newProduct();
+    const response = await apply(id, JSON.stringify({ ...draft, title: "ab" }));
+    expect(response.status).toBe(400);
+    expect(await errorOf(response)).toContain("• title: at least 3 characters");
+    expect(notion.count("pages.update")).toBe(0);
+  });
+
+  it.each(["published", "sold", "archived"] as const)("keeps the status %s", async (status) => {
+    const { id } = await newProduct(status);
+    expect(await (await apply(id, JSON.stringify(draft))).json()).toMatchObject({ title: "Levis 501", status });
+  });
+});
+
+describe("errors", () => {
+  it("passes on a message that names a renamed column", async () => {
+    const { id } = await newProduct();
+    notion.renameColumn(id, "KA Status", "KA State");
+    const response = await call("GET", "/api/products");
+    expect(response.status).toBe(500);
+    expect(await errorOf(response)).toBe('The Notion column "KA Status" is missing. Was it renamed or deleted?');
+  });
+
+  it("removes signatures from URLs that Notion quotes", async () => {
+    const { id } = await newProduct();
+    notion.failNext = apiError(
+      400,
+      APIErrorCode.ValidationError,
+      {},
+      'url should be shorter, was "https://files.test/a.jpg?X-Amz-Signature=secret&b=1".',
+    );
+    const response = await call("PATCH", `/api/products/${id}`, { json: { title: "x" } });
+    expect(await errorOf(response)).toBe('url should be shorter, was "https://files.test/a.jpg".');
+  });
+
+  it("explains a lost connection", async () => {
+    notion.failNext = new TypeError("fetch failed");
+    expect(await errorOf(await call("GET", "/api/products"))).toContain("Could not reach Notion");
+  });
+
+  it("answers unknown API paths as JSON", async () => {
+    const response = await call("GET", "/api/nothing");
+    expect(response.status).toBe(404);
+    expect(await errorOf(response)).toBeTruthy();
+  });
+});
+
+describe("settings", () => {
+  it("reads, warns and saves", async () => {
+    const first = (await (await call("GET", "/api/settings")).json()) as { settings: object; warning: string };
+    expect(first.warning).toBeTruthy();
+    const json = { ...first.settings, seller_city: "Berlin", direct_buy: true };
+    expect(await (await call("PUT", "/api/settings", { json })).json()).toEqual({ settings: json, warning: null });
+    expect(await (await call("GET", "/api/settings")).json()).toEqual({ settings: json, warning: null });
+  });
+
+  it("refuses an incomplete set, which would reset the rest", async () => {
+    expect((await call("PUT", "/api/settings", { json: { seller_city: "Berlin" } })).status).toBe(400);
+  });
+});
+
+describe("events", () => {
+  it("names every product this server changes", async () => {
+    const response = await call("GET", "/api/events");
+    expect(response.headers.get("Content-Type")).toContain("text/event-stream");
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const next = async () => JSON.parse((await reader.read()).value!.replace(/^data: /, "")) as { productId: string };
+
+    const created = (await (await call("POST", "/api/products", { body: form(jpegs) })).json()) as { id: string };
+    expect(await next()).toEqual({ productId: created.id });
+    const url = `/api/products/${created.id}`;
+    const changes: [string, string, Options][] = [
+      ["PATCH", url, { json: { title: "Lampe" } }],
+      ["PATCH", `${url}/listings/vinted`, { json: { title: "Lampe" } }],
+      ["POST", `${url}/photos`, { body: form(jpegs) }],
+      ["POST", `${url}/draft`, { json: { json: '{"title":"Lampe","description":"Zwanzig Zeichen und mehr."}' } }],
+      ["DELETE", url, {}],
+    ];
+    for (const [method, target, options] of changes) {
+      expect((await call(method, target, options)).ok).toBe(true);
+      expect(await next()).toEqual({ productId: created.id });
+    }
+    await reader.cancel();
+  });
+});

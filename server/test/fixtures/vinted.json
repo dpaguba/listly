@@ -1,0 +1,22 @@
+{
+  "platform": "vinted",
+  "scrapedAt": "2026-05-01T10:05:00.000Z",
+  "roots": [
+    {
+      "name": "Damen",
+      "id": 4,
+      "path": "Damen",
+      "children": [
+        {
+          "name": "Jacken & Mäntel",
+          "id": 1206,
+          "path": "Damen > Jacken & Mäntel",
+          "children": [
+            { "name": "Wintermäntel", "id": 1207, "path": "Damen > Jacken & Mäntel > Wintermäntel" }
+          ]
+        }
+      ]
+    },
+    { "name": "Herren", "id": 5, "path": "Herren" }
+  ]
+}

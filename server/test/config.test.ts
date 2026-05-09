@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requireEnv } from "../src/config.js";
+import { readPort, requireEnv } from "../src/config.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -35,5 +35,24 @@ describe("requireEnv", () => {
 
   it("names a missing variable", () => {
     expect(messageFor("NOTION_TOKEN", "")).toContain("NOTION_TOKEN is not set");
+  });
+
+  it("says where a missing Notion value comes from", () => {
+    expect(messageFor("NOTION_TOKEN", "")).toContain("integration");
+    expect(messageFor("NOTION_DATA_SOURCE_ID", "")).toContain("npm run setup:notion");
+  });
+});
+
+describe("readPort", () => {
+  it("is 4310 unless LISTLY_PORT says otherwise", () => {
+    vi.stubEnv("LISTLY_PORT", "");
+    expect(readPort()).toBe(4310);
+    vi.stubEnv("LISTLY_PORT", "5000");
+    expect(readPort()).toBe(5000);
+  });
+
+  it.each(["abc", "0", "70000", "80.5"])("refuses %s", (value) => {
+    vi.stubEnv("LISTLY_PORT", value);
+    expect(() => readPort()).toThrow("LISTLY_PORT");
   });
 });

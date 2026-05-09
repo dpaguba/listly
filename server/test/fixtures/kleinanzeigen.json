@@ -1,0 +1,37 @@
+{
+  "platform": "kleinanzeigen",
+  "scrapedAt": "2026-05-01T10:00:00.000Z",
+  "roots": [
+    {
+      "name": "Mode & Beauty",
+      "path": "Mode & Beauty",
+      "children": [
+        {
+          "name": "Damenbekleidung",
+          "path": "Mode & Beauty > Damenbekleidung",
+          "children": [
+            {
+              "name": "Jacken & Mäntel",
+              "path": "Mode & Beauty > Damenbekleidung > Jacken & Mäntel",
+              "children": [
+                {
+                  "name": "Wintermäntel",
+                  "path": "Mode & Beauty > Damenbekleidung > Jacken & Mäntel > Wintermäntel",
+                  "children": [
+                    {
+                      "name": "Zu tief für den Umriss",
+                      "path": "Mode & Beauty > Damenbekleidung > Jacken & Mäntel > Wintermäntel > Zu tief für den Umriss"
+                    }
+                  ]
+                }
+              ]
+            },
+            { "name": "Schuhe", "path": "Mode & Beauty > Damenbekleidung > Schuhe" }
+          ]
+        },
+        { "name": "Herrenbekleidung", "path": "Mode & Beauty > Herrenbekleidung" }
+      ]
+    },
+    { "name": "Elektronik", "path": "Elektronik" }
+  ]
+}

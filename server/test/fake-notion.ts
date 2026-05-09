@@ -4,11 +4,11 @@ import type { NotionApi } from "../src/notion/store.js";
 
 type Json = Record<string, any>;
 
-export function apiError(status: number, code: APIErrorCode, headers: Record<string, string> = {}): APIResponseError {
+export function apiError(status: number, code: APIErrorCode, headers: Record<string, string> = {}, message: string = code): APIResponseError {
   return new APIResponseError({
     code,
     status,
-    message: code,
+    message,
     headers: new Headers(headers),
     rawBodyText: "",
     additional_data: undefined,
@@ -27,6 +27,13 @@ export class FakeNotion {
   /** Runs after each upload, to let "somebody else" act at that moment. */
   onUpload: () => void | Promise<void> = () => {};
 
+  /** Column types of the database, as somebody may have changed them in Notion. */
+  readonly columns: Record<string, string> = Object.fromEntries(
+    Object.entries(databaseProperties()).map(([name, config]) => [name, Object.keys(config)[0]!]),
+  );
+  /** Makes the next page or database call fail once. */
+  failNext: Error | null = null;
+
   private readonly rows = new Map<string, Json>();
   private readonly uploads = new Map<string, Buffer>();
   private counter = 0;
@@ -34,15 +41,15 @@ export class FakeNotion {
   readonly api = {
     pages: {
       create: async (args: Json) => {
-        this.calls.push({ method: "pages.create", args });
+        this.record("pages.create", args);
         return this.addRow(args.properties);
       },
       retrieve: async (args: Json) => {
-        this.calls.push({ method: "pages.retrieve", args });
+        this.record("pages.retrieve", args);
         return this.read(this.row(args.page_id));
       },
       update: async (args: Json) => {
-        this.calls.push({ method: "pages.update", args });
+        this.record("pages.update", args);
         const row = this.row(args.page_id);
         if (args.properties) Object.assign(row.properties, this.store(args.properties, row));
         if (args.in_trash !== undefined) row.in_trash = args.in_trash;
@@ -50,8 +57,13 @@ export class FakeNotion {
       },
     },
     dataSources: {
+      retrieve: async (args: Json) => {
+        this.record("dataSources.retrieve", args);
+        const properties = Object.entries(this.columns).map(([name, type]) => [name, { name, type }]);
+        return { object: "data_source", properties: Object.fromEntries(properties) };
+      },
       query: async (args: Json) => {
-        this.calls.push({ method: "dataSources.query", args });
+        this.record("dataSources.query", args);
         const rows = [...this.rows.values()].filter((row) => !row.in_trash);
         const start = Number(args.start_cursor ?? 0);
         const end = start + this.pageSize;
@@ -107,6 +119,12 @@ export class FakeNotion {
     });
   }
 
+  renameColumn(pageId: string, from: string, to: string): void {
+    const { properties } = this.row(pageId);
+    properties[to] = properties[from];
+    delete properties[from];
+  }
+
   /** The bytes behind a photo URL handed out by the fake. */
   download(url: string): Buffer | undefined {
     return this.uploads.get(new URL(url).pathname.split("/")[1]!);
@@ -118,6 +136,13 @@ export class FakeNotion {
 
   count(method: string): number {
     return this.calls.filter((call) => call.method === method).length;
+  }
+
+  private record(method: string, args: Json): void {
+    this.calls.push({ method, args });
+    const error = this.failNext;
+    this.failNext = null;
+    if (error) throw error;
   }
 
   private row(id: string): Json {
