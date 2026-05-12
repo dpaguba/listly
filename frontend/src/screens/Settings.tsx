@@ -1,17 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import {
-  finishPlatformLogin,
-  messageOf,
-  openPlatformLogin,
-  readSettings,
-  scrapeCategories,
-  writeSettings,
-} from "../api";
+import { messageOf, readSettings, writeSettings } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextField } from "../components/Field";
+import { track } from "../pending";
 import { applyTheme, currentTheme, type Theme } from "../theme";
-import { PLATFORM_LABELS, type ListingPlatform, type Settings } from "../types";
+import { PLATFORM_LABELS, PUBLISHING_HINT, type ListingPlatform, type Settings } from "../types";
 
 const PLATFORMS: ListingPlatform[] = ["kleinanzeigen", "vinted"];
 const THEMES: { value: Theme; label: string }[] = [
@@ -21,35 +15,33 @@ const THEMES: { value: Theme; label: string }[] = [
 
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const saved = useRef<Settings | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
-  const [busy, setBusy] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(() => currentTheme());
 
   useEffect(() => {
     readSettings()
-      .then(setSettings)
+      .then((answer) => {
+        saved.current = answer.settings;
+        setSettings(answer.settings);
+        setWarning(answer.warning);
+      })
       .catch((error) => setMessage({ kind: "err", text: messageOf(error) }));
   }, []);
 
   const save = async (next: Settings) => {
+    setSettings(next);
+    // Leaving a field unchanged must not replace a damaged file with the defaults.
+    if (JSON.stringify(next) === JSON.stringify(saved.current)) return;
     try {
-      setSettings(await writeSettings(next));
+      const answer = await track(writeSettings(next));
+      saved.current = answer.settings;
+      setWarning(answer.warning);
+      setSettings((current) => current && takeOver(current, next, answer.settings));
       setMessage({ kind: "ok", text: "Saved." });
     } catch (error) {
-      setMessage({ kind: "err", text: messageOf(error) });
-    }
-  };
-
-  const run = async (key: string, work: () => Promise<void>, done: string) => {
-    setBusy(key);
-    setMessage(null);
-    try {
-      await work();
-      setMessage({ kind: "ok", text: done });
-    } catch (error) {
-      setMessage({ kind: "err", text: messageOf(error) });
-    } finally {
-      setBusy(null);
+      setMessage({ kind: "err", text: `Not saved. ${messageOf(error)}` });
     }
   };
 
@@ -72,6 +64,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       </div>
 
       <Banner message={message} onDismiss={() => setMessage(null)} />
+
+      <Banner message={warning ? { kind: "err", text: warning } : null} />
 
       <h2>Appearance</h2>
       <div className="toolbar">
@@ -110,10 +104,29 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
         />
       </div>
 
+      <h2>Publishing</h2>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={settings.stop_before_submit}
+          onChange={(event) => save({ ...settings, stop_before_submit: event.target.checked })}
+        />
+        Stop before submitting, so that I check the form and press the last button myself
+      </label>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={settings.direct_buy}
+          onChange={(event) => save({ ...settings, direct_buy: event.target.checked })}
+        />
+        Offer Direkt kaufen
+      </label>
+
       <h2>Platform sessions</h2>
       <p className="muted">
-        Listly posts through your own browser profile. Sign in by hand once per platform: password,
-        two-factor and captcha included. The profile is saved on this machine and reused.
+        Listly will post through a browser on this computer. You sign in by hand once per platform,
+        password, two-factor and captcha included, and the session stays on this computer.{" "}
+        {PUBLISHING_HINT}.
       </p>
 
       {PLATFORMS.map((platform) => (
@@ -121,45 +134,19 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <div className="row">
             <h3>{PLATFORM_LABELS[platform]}</h3>
             <div className="spacer" />
-            <button
-              disabled={busy !== null}
-              onClick={() =>
-                run(
-                  `open-${platform}`,
-                  () => openPlatformLogin(platform),
-                  "The browser is open. Sign in there, then press Done.",
-                )
-              }
-            >
-              {busy === `open-${platform}` ? "Opening…" : "Open the sign-in page"}
-            </button>
-            <button
-              disabled={busy !== null}
-              onClick={() =>
-                run(
-                  `close-${platform}`,
-                  () => finishPlatformLogin(platform),
-                  "Session saved.",
-                )
-              }
-            >
-              Done, save the session
-            </button>
-            <button
-              disabled={busy !== null}
-              onClick={() =>
-                run(
-                  `scrape-${platform}`,
-                  async () => void (await scrapeCategories(platform)),
-                  "Category tree refreshed. New prompts will offer real category paths.",
-                )
-              }
-            >
-              {busy === `scrape-${platform}` ? "Reading categories…" : "Refresh categories"}
-            </button>
+            <button disabled>Open the sign-in page</button>
+            <button disabled>Done, save the session</button>
+            <button disabled>Refresh categories</button>
           </div>
         </div>
       ))}
     </>
   );
+}
+
+/** The saved values, except where the person has typed something else in the meantime. */
+function takeOver(current: Settings, sent: Settings, stored: Settings): Settings {
+  const keys = Object.keys(stored) as (keyof Settings)[];
+  const newer = keys.filter((key) => current[key] !== sent[key]).map((key) => [key, current[key]]);
+  return { ...stored, ...Object.fromEntries(newer) };
 }

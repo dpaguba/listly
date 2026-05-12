@@ -1,11 +1,10 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
 
 import { messageOf, readProduct } from "./api";
 import { Banner, type BannerMessage } from "./components/Banner";
 import { Onboarding } from "./components/Onboarding";
 import { forgetOnboarding, onboardingDone } from "./onboarding";
-import { pendingSaves, whenIdle } from "./pending";
+import { hasUnsaved, pendingSaves, whenIdle } from "./pending";
 import { GuideScreen } from "./screens/Guide";
 import { List } from "./screens/List";
 import { NewProduct } from "./screens/New";
@@ -27,17 +26,23 @@ export function App() {
   const [walkthrough, setWalkthrough] = useState(() => !onboardingDone());
 
   useEffect(() => {
-    const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
-      if (pendingSaves() === 0) return;
-      event.preventDefault();
-      setMessage({ kind: "ok", text: "Finishing a save before closing…" });
-      await whenIdle();
-      await getCurrentWindow().destroy();
-    });
-    return () => {
-      unlisten.then((stop) => stop());
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (pendingSaves() > 0 || hasUnsaved()) event.preventDefault();
     };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
+
+  /** Leaves the screen once its saves are through, so that a failed one is still seen there. */
+  const go = async (next: View) => {
+    if (pendingSaves() > 0) {
+      setMessage({ kind: "ok", text: "Finishing a save…" });
+      await whenIdle();
+      setMessage(null);
+    }
+    if (hasUnsaved() && !window.confirm("Some text on this page is not saved. Leave anyway?")) return;
+    setView(next);
+  };
 
   useEffect(() => {
     if (view.screen !== "product") {
@@ -69,20 +74,20 @@ export function App() {
   return (
     <>
       <header className="topbar">
-        <button className="brand" onClick={() => setView({ screen: "list" })}>
+        <button className="brand" onClick={() => go({ screen: "list" })}>
           Listly
         </button>
         <nav>
-          <button className="link" onClick={() => setView({ screen: "list" })}>
+          <button className="link" onClick={() => go({ screen: "list" })}>
             All products
           </button>
-          <button className="link" onClick={() => setView({ screen: "guide" })}>
+          <button className="link" onClick={() => go({ screen: "guide" })}>
             How it works
           </button>
-          <button className="link" onClick={() => setView({ screen: "settings" })}>
+          <button className="link" onClick={() => go({ screen: "settings" })}>
             Settings
           </button>
-          <button className="cta" onClick={() => setView({ screen: "new" })}>
+          <button className="cta" onClick={() => go({ screen: "new" })}>
             New product
           </button>
         </nav>
@@ -92,23 +97,23 @@ export function App() {
         <Banner message={message} onDismiss={() => setMessage(null)} />
 
         {view.screen === "list" && (
-          <List onOpen={(id) => setView({ screen: "product", id })} />
+          <List onOpen={(id) => go({ screen: "product", id })} />
         )}
 
         {view.screen === "new" && (
           <NewProduct
             onCreated={(id) => setView({ screen: "product", id })}
-            onCancel={() => setView({ screen: "list" })}
+            onCancel={() => go({ screen: "list" })}
           />
         )}
 
         {view.screen === "settings" && (
-          <SettingsScreen onBack={() => setView({ screen: "list" })} />
+          <SettingsScreen onBack={() => go({ screen: "list" })} />
         )}
 
         {view.screen === "guide" && (
           <GuideScreen
-            onBack={() => setView({ screen: "list" })}
+            onBack={() => go({ screen: "list" })}
             onReplay={() => {
               forgetOnboarding();
               setWalkthrough(true);
@@ -121,7 +126,7 @@ export function App() {
             <ProductScreen
               key={product.id}
               product={product}
-              onBack={() => setView({ screen: "list" })}
+              onBack={() => go({ screen: "list" })}
               onGone={() => setView({ screen: "list" })}
             />
           ) : (

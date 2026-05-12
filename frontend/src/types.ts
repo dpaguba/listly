@@ -1,18 +1,20 @@
 export type ProductStatus = "draft" | "ready" | "published" | "sold" | "archived";
 export type ListingPlatform = "kleinanzeigen" | "vinted";
-export type ListingStatus = "pending" | "published" | "failed" | "sold";
+/** "check": it may be online, a person has to look. */
+export type ListingStatus = "pending" | "published" | "check" | "failed" | "sold";
 export type PriceType = "vb" | "festpreis" | "zu_verschenken";
 export type Condition = "neu" | "neuwertig" | "sehr_gut" | "gut" | "in_ordnung" | "defekt";
 
 export interface Photo {
-  id: string;
-  product_id: string;
-  filename: string;
-  position: number;
-  width: number | null;
-  height: number | null;
-  created_at: string;
-  path: string;
+  key: string;
+  name: string;
+}
+
+/** Who is publishing the product right now. Rows edited by hand can lack any part. */
+export interface Claim {
+  by: string | null;
+  since: string | null;
+  platform: ListingPlatform | null;
 }
 
 export interface Listing {
@@ -30,8 +32,7 @@ export interface Listing {
   updated_at: string;
 }
 
-/** A row of the products table, with nothing joined onto it. */
-export interface ProductRow {
+export interface Product {
   id: string;
   title: string;
   status: ProductStatus;
@@ -47,62 +48,32 @@ export interface ProductRow {
   created_at: string;
   updated_at: string;
   sold_at: string | null;
-}
-
-/** A product with its photos and its two listings, which is what the screens
- * render. Anything typed as this must actually carry the arrays. */
-export interface Product extends ProductRow {
+  claim: Claim | null;
   photos: Photo[];
   listings: Listing[];
 }
 
-export interface ProductPatch {
-  title?: string;
-  status?: ProductStatus;
-  currency?: string;
-  price_cents?: number | null;
-  condition?: Condition | null;
-  brand?: string | null;
-  category?: string | null;
-  color?: string | null;
-  size?: string | null;
-  material?: string | null;
-  notes?: string | null;
-}
+export type ProductPatch = Partial<
+  Pick<
+    Product,
+    "title" | "price_cents" | "condition" | "brand" | "category" | "color" | "size" | "material" | "notes"
+  >
+>;
 
-export interface ListingPatch {
-  title?: string | null;
-  description?: string | null;
-  category_path?: string | null;
-  price_type?: PriceType | null;
-  status?: ListingStatus;
-  external_url?: string | null;
-  error?: string | null;
-  posted_at?: string | null;
-}
+export type ListingPatch = Partial<Pick<Listing, "title" | "description" | "category_path" | "price_type">>;
 
 export interface Settings {
   seller_postal_code: string | null;
   seller_city: string | null;
   default_currency: string;
+  stop_before_submit: boolean;
+  direct_buy: boolean;
 }
 
-export interface CategoryNode {
-  name: string;
-  id?: number | string;
-  path: string;
-  children?: CategoryNode[];
-}
-
-export interface CategoryTree {
-  platform: ListingPlatform;
-  scrapedAt: string;
-  roots: CategoryNode[];
-}
-
-export interface PostOutcome {
-  url: string | null;
-  auto_submitted: boolean;
+export interface SettingsAnswer {
+  settings: Settings;
+  /** Why these are the defaults and not what was saved once. */
+  warning: string | null;
 }
 
 export interface PromptForProduct {
@@ -136,9 +107,12 @@ export const STATUS_LABELS: Record<ProductStatus, string> = {
 export const LISTING_STATUS_LABELS: Record<ListingStatus, string> = {
   pending: "waiting",
   published: "published",
+  check: "check by hand",
   failed: "failed",
   sold: "sold",
 };
+
+export const PUBLISHING_HINT = "Publishing comes in a later step";
 
 export const STATUS_FILTERS: { value: ProductStatus | ""; label: string }[] = [
   { value: "", label: "All" },

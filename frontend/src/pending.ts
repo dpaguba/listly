@@ -2,10 +2,11 @@ let inFlight = 0;
 const listeners = new Set<(count: number) => void>();
 const idle = new Set<() => void>();
 
+let unsaved = false;
+
 /**
- * Counts a save while it is in flight, so the window can refuse to close on
- * top of one. Edits here are fire-and-forget from the caller's side, and the
- * archived app warned about exactly this before unloading the page.
+ * Counts a save while it is in flight, so that closing the tab or leaving the
+ * screen can wait for it. Edits here are fire-and-forget from the caller's side.
  */
 export function track<T>(work: Promise<T>): Promise<T> {
   inFlight += 1;
@@ -32,6 +33,15 @@ export function whenIdle(): Promise<void> {
 export function onPendingChange(listener: (count: number) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** Whether the open screen holds text that is not saved: being typed, or its save failed. */
+export function setUnsaved(value: boolean): void {
+  unsaved = value;
+}
+
+export function hasUnsaved(): boolean {
+  return unsaved;
 }
 
 function announce() {

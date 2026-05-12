@@ -1,93 +1,111 @@
-import { invoke } from "@tauri-apps/api/core";
-
 import type {
-  CategoryTree,
   ListingPatch,
   ListingPlatform,
-  PostOutcome,
+  Photo,
   Product,
   ProductPatch,
-  ProductRow,
   ProductStatus,
   PromptForProduct,
   Settings,
+  SettingsAnswer,
 } from "./types";
 
+class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method };
+  if (body instanceof FormData) init.body = body;
+  else if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    init.headers = { "Content-Type": "application/json" };
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, init);
+  } catch {
+    throw new Error("Listly is not running. Start it again on this computer, then retry.");
+  }
+  if (response.status === 204) return undefined as T;
+  const answer = await response.json().catch(() => null);
+  if (!response.ok || answer === null) {
+    throw new ApiError(answer?.error ?? `The server answered with status ${response.status}.`, response.status);
+  }
+  return answer;
+}
+
 export function listProducts(status?: ProductStatus): Promise<Product[]> {
-  return invoke("list_all_products", { status: status ?? null });
+  return request("GET", status ? `/products?status=${status}` : "/products");
 }
 
-export function readProduct(id: string): Promise<Product | null> {
-  return invoke("read_product", { id });
+/** Null when the product was deleted. */
+export async function readProduct(id: string): Promise<Product | null> {
+  try {
+    return await request<Product>("GET", `/products/${id}`);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
-export function addProduct(notes: string | null): Promise<ProductRow> {
-  return invoke("add_product", { notes });
+/** Creates the product with all its photos, or nothing. */
+export function createProduct(photos: File[], notes: string): Promise<Product> {
+  const form = new FormData();
+  form.append("notes", notes);
+  for (const photo of photos) form.append("files", photo);
+  return request("POST", "/products", form);
 }
 
 export function patchProduct(id: string, patch: ProductPatch): Promise<Product> {
-  return invoke("patch_product", { id, patch });
+  return request("PATCH", `/products/${id}`, patch);
 }
 
-export function removeProduct(id: string, keepRecord: boolean): Promise<void> {
-  return invoke("remove_product", { id, keepRecord });
+export function removeProduct(id: string): Promise<void> {
+  return request("DELETE", `/products/${id}`);
 }
 
-export function addPhotos(id: string, paths: string[]): Promise<{ id: string; filename: string }[]> {
-  return invoke("add_photos", { id, paths });
+export function photoUrl(productId: string, photo: Photo): string {
+  return `/api/products/${productId}/photos/${photo.key}`;
 }
 
 export function promptForProduct(id: string): Promise<PromptForProduct> {
-  return invoke("prompt_for_product", { id });
+  return request("GET", `/products/${id}/prompt`);
 }
 
 export function applyClaudeDraft(id: string, json: string): Promise<Product> {
-  return invoke("apply_claude_draft", { id, json });
+  return request("POST", `/products/${id}/draft`, { json });
 }
 
-export function saveListing(
-  productId: string,
-  platform: ListingPlatform,
-  patch: ListingPatch,
-): Promise<void> {
-  return invoke("save_listing", { productId, platform, patch });
+export function saveListing(id: string, platform: ListingPlatform, patch: ListingPatch): Promise<Product> {
+  return request("PATCH", `/products/${id}/listings/${platform}`, patch);
 }
 
-export function photoFolder(id: string): Promise<string> {
-  return invoke("photo_folder", { id });
+export function openPhotoFolder(id: string): Promise<{ folder: string }> {
+  return request("POST", `/products/${id}/open-folder`);
 }
 
-export function publish(
-  id: string,
-  platform: ListingPlatform,
-  autoSubmit: boolean,
-): Promise<PostOutcome> {
-  return invoke("publish", { id, platform, autoSubmit });
+export function readSettings(): Promise<SettingsAnswer> {
+  return request("GET", "/settings");
 }
 
-export function openPlatformLogin(platform: ListingPlatform): Promise<void> {
-  return invoke("open_platform_login", { platform });
+export function writeSettings(settings: Settings): Promise<SettingsAnswer> {
+  return request("PUT", "/settings", settings);
 }
 
-export function finishPlatformLogin(platform: ListingPlatform): Promise<void> {
-  return invoke("finish_platform_login", { platform });
+/** Calls back whenever the server on this computer has changed a product. Returns how to stop. */
+export function watchProducts(onChange: (productId: string) => void): () => void {
+  const source = new EventSource("/api/events");
+  source.onmessage = (event) => onChange((JSON.parse(event.data) as { productId: string }).productId);
+  return () => source.close();
 }
 
-export function scrapeCategories(platform: ListingPlatform): Promise<CategoryTree> {
-  return invoke("scrape_categories", { platform });
-}
-
-export function readSettings(): Promise<Settings> {
-  return invoke("read_settings");
-}
-
-export function writeSettings(settings: Settings): Promise<Settings> {
-  return invoke("write_settings", { settings });
-}
-
-/** The backend answers with a plain string, so an error is shown as it arrives. */
 export function messageOf(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error instanceof Error) return error.message;
-  return String(error);
+  return error instanceof Error ? error.message : String(error);
 }

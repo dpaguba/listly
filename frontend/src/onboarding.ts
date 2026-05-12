@@ -2,8 +2,8 @@ export const STORAGE_KEY = "listly.onboarding.done";
 
 /**
  * Whether the walkthrough has already been through once. Kept beside the
- * theme in `localStorage` rather than in the database: it is a fact about this
- * install's interface, and reading it must not wait on an IPC round trip.
+ * theme in `localStorage` rather than in Notion: it is a fact about this
+ * browser, and reading it must not wait for the server.
  */
 export function onboardingDone(): boolean {
   try {

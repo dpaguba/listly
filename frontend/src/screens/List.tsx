@@ -1,7 +1,6 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 
-import { listProducts, messageOf } from "../api";
+import { listProducts, messageOf, photoUrl, watchProducts } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { ProductStatusPill } from "../components/StatusPill";
 import { STATUS_FILTERS, type Product, type ProductStatus } from "../types";
@@ -16,16 +15,24 @@ export function List({ onOpen }: ListProps) {
   const [message, setMessage] = useState<BannerMessage>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    listProducts(status || undefined)
-      .then((loaded) => {
-        if (!cancelled) setProducts(loaded);
-      })
-      .catch((error) => {
-        if (!cancelled) setMessage({ kind: "err", text: messageOf(error) });
-      });
+    let latest = 0;
+    const load = () => {
+      const started = ++latest;
+      listProducts(status || undefined)
+        .then((loaded) => {
+          if (started !== latest) return;
+          setProducts(loaded);
+          setMessage(null);
+        })
+        .catch((error) => {
+          if (started === latest) setMessage({ kind: "err", text: messageOf(error) });
+        });
+    };
+    load();
+    const stop = watchProducts(load);
     return () => {
-      cancelled = true;
+      latest = -1;
+      stop();
     };
   }, [status]);
 
@@ -49,7 +56,7 @@ export function List({ onOpen }: ListProps) {
       <Banner message={message} onDismiss={() => setMessage(null)} />
 
       {products === null ? (
-        <p className="muted">Loading…</p>
+        !message && <p className="muted">Loading…</p>
       ) : products.length === 0 ? (
         <p className="muted">Nothing here yet. Start with New product and drop some photos in.</p>
       ) : (
@@ -58,7 +65,7 @@ export function List({ onOpen }: ListProps) {
             <button key={product.id} className="card" onClick={() => onOpen(product.id)}>
               <div className="thumb">
                 {product.photos[0] ? (
-                  <img src={convertFileSrc(product.photos[0].path)} alt="" />
+                  <img src={photoUrl(product.id, product.photos[0])} loading="lazy" alt="" />
                 ) : (
                   <span>no photo</span>
                 )}
@@ -68,9 +75,7 @@ export function List({ onOpen }: ListProps) {
                 <div className="meta">
                   <ProductStatusPill status={product.status} />
                   <span>
-                    {product.price_cents === null
-                      ? "no price"
-                      : `${Math.round(product.price_cents / 100)} €`}
+                    {formatPrice(product.price_cents)}
                   </span>
                 </div>
               </div>
@@ -80,4 +85,9 @@ export function List({ onOpen }: ListProps) {
       )}
     </>
   );
+}
+
+function formatPrice(cents: number | null): string {
+  if (cents === null) return "no price";
+  return `${cents % 100 === 0 ? cents / 100 : (cents / 100).toFixed(2)} €`;
 }

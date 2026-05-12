@@ -1,14 +1,14 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { addPhotos, addProduct, messageOf, removeProduct } from "../api";
+import { createProduct, messageOf } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextArea } from "../components/Field";
+import { track } from "../pending";
 
 const MAX_PHOTOS = 20;
 const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"];
+/** HEIC by extension too: outside of Apple devices its type is unknown. */
+const ACCEPT = ["image/*", ...IMAGE_EXTENSIONS.map((extension) => `.${extension}`)].join(",");
 
 interface NewProductProps {
   onCreated: (id: string) => void;
@@ -16,69 +16,63 @@ interface NewProductProps {
 }
 
 export function NewProduct({ onCreated, onCancel }: NewProductProps) {
-  const [paths, setPaths] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<File[]>([]);
   const [notes, setNotes] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<BannerMessage>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
-  const add = useCallback((incoming: string[]) => {
-    const images = incoming.filter(isImage);
-    setPaths((current) => {
-      const merged = [...current];
-      for (const path of images) {
-        if (!merged.includes(path)) merged.push(path);
+  const add = useCallback(
+    (incoming: File[]) => {
+      const merged = [...photos];
+      for (const file of incoming.filter(isImage)) {
+        if (!merged.some((known) => isSame(known, file))) merged.push(file);
       }
-      if (merged.length > MAX_PHOTOS) {
-        setMessage({
-          kind: "err",
-          text: `At most ${MAX_PHOTOS} photos. The rest were left out.`,
-        });
-        return merged.slice(0, MAX_PHOTOS);
-      }
-      return merged;
-    });
-  }, []);
+      const others = incoming.filter((file) => !isImage(file)).map((file) => file.name);
+      const problems = [];
+      if (others.length > 0) problems.push(`Not a photo, left out: ${others.join(", ")}`);
+      if (merged.length > MAX_PHOTOS) problems.push(`At most ${MAX_PHOTOS} photos. The rest were left out.`);
+      setPhotos(merged.slice(0, MAX_PHOTOS));
+      setMessage(problems.length > 0 ? { kind: "err", text: problems.join("\n") } : null);
+    },
+    [photos],
+  );
 
+  /** On the whole window: a file dropped beside the drop zone would replace the page. */
   useEffect(() => {
-    const unlisten = getCurrentWebview().onDragDropEvent((event) => {
-      if (event.payload.type === "over") setDragOver(true);
-      else if (event.payload.type === "leave") setDragOver(false);
-      else if (event.payload.type === "drop") {
-        setDragOver(false);
-        add(event.payload.paths);
-      }
-    });
-    return () => {
-      unlisten.then((stop) => stop());
+    const onDragOver = (event: DragEvent) => {
+      event.preventDefault();
+      setDragOver(true);
     };
-  }, [add]);
+    const onDragLeave = (event: DragEvent) => {
+      if (!event.relatedTarget) setDragOver(false);
+    };
+    const onDrop = (event: DragEvent) => {
+      event.preventDefault();
+      setDragOver(false);
+      if (!busy) add(Array.from(event.dataTransfer?.files ?? []));
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [add, busy]);
 
-  const choose = async () => {
-    const chosen = await open({
-      multiple: true,
-      filters: [{ name: "Photos", extensions: IMAGE_EXTENSIONS }],
-    });
-    if (Array.isArray(chosen)) add(chosen);
-    else if (typeof chosen === "string") add([chosen]);
-  };
-
-  /** Creates the product and imports the photos, or leaves nothing behind. */
   const submit = async () => {
-    if (paths.length === 0) {
+    if (photos.length === 0) {
       setMessage({ kind: "err", text: "Add at least one photo." });
       return;
     }
     setBusy(true);
     setMessage(null);
-
-    let created: string | null = null;
     try {
-      created = (await addProduct(notes.trim() || null)).id;
-      await addPhotos(created, paths);
-      onCreated(created);
+      onCreated((await track(createProduct(photos, notes))).id);
     } catch (error) {
-      if (created) await removeProduct(created, false).catch(() => {});
       setMessage({ kind: "err", text: messageOf(error) });
       setBusy(false);
     }
@@ -91,28 +85,45 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
       <button
         type="button"
         className={`dropzone ${dragOver ? "over" : ""}`}
-        onClick={choose}
+        onClick={() => picker.current?.click()}
+        disabled={busy}
         data-testid="dropzone"
       >
-        {paths.length === 0 ? (
+        {photos.length === 0 ? (
           <>
             <div style={{ fontSize: 19, marginBottom: 10 }}>Drop photos here</div>
             <div>or click to choose them</div>
           </>
         ) : (
           <div>
-            <strong>{paths.length}</strong>{" "}
-            {paths.length === 1 ? "photo" : "photos"} ready · click to add more
+            <strong>{photos.length}</strong>{" "}
+            {photos.length === 1 ? "photo" : "photos"} ready · click to add more
           </div>
         )}
       </button>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        accept={ACCEPT}
+        aria-label="Choose photos"
+        onChange={(event) => {
+          add(Array.from(event.target.files ?? []));
+          // Otherwise choosing the same file again would do nothing.
+          event.target.value = "";
+        }}
+      />
 
-      {paths.length > 0 && (
+      {photos.length > 0 && (
         <div className="gallery" style={{ marginTop: 14 }}>
-          {paths.map((path) => (
-            <div key={path} className="ph">
-              <img src={convertFileSrc(path)} alt="" />
-            </div>
+          {photos.map((photo) => (
+            <Preview
+              key={`${photo.name}:${photo.size}:${photo.lastModified}`}
+              photo={photo}
+              disabled={busy}
+              onRemove={() => setPhotos(photos.filter((other) => other !== photo))}
+            />
           ))}
         </div>
       )}
@@ -130,7 +141,7 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
 
       <div className="row" style={{ marginTop: 16 }}>
         <button className="primary" onClick={submit} disabled={busy}>
-          {busy ? "Importing…" : "Create product"}
+          {busy ? "Uploading…" : "Create product"}
         </button>
         <button onClick={onCancel} disabled={busy}>
           Cancel
@@ -140,7 +151,48 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
   );
 }
 
-function isImage(path: string): boolean {
-  const extension = path.split(".").pop()?.toLowerCase() ?? "";
+interface PreviewProps {
+  photo: File;
+  disabled: boolean;
+  onRemove: () => void;
+}
+
+/** Only Safari can show HEIC. Elsewhere the file name stands in for the picture. */
+function Preview({ photo, disabled, onRemove }: PreviewProps) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const created = URL.createObjectURL(photo);
+    setUrl(created);
+    return () => URL.revokeObjectURL(created);
+  }, [photo]);
+
+  return (
+    <div className="ph">
+      {failed ? (
+        <span className="photo-name">{photo.name}</span>
+      ) : (
+        url && <img src={url} alt={photo.name} onError={() => setFailed(true)} />
+      )}
+      <button
+        className="photo-remove"
+        aria-label={`Remove ${photo.name}`}
+        title="Remove"
+        disabled={disabled}
+        onClick={onRemove}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
+function isImage(file: File): boolean {
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
   return IMAGE_EXTENSIONS.includes(extension);
+}
+
+function isSame(a: File, b: File): boolean {
+  return a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 }

@@ -1,31 +1,31 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   applyClaudeDraft,
   messageOf,
+  openPhotoFolder,
   patchProduct,
-  photoFolder,
+  photoUrl,
   promptForProduct,
-  publish,
   readProduct,
   removeProduct,
   saveListing,
+  watchProducts,
 } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
-import { track } from "../pending";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Dropdown } from "../components/Dropdown";
 import { TextArea, TextField } from "../components/Field";
 import { PlatformBlock } from "../components/PlatformBlock";
 import { ProductStatusPill } from "../components/StatusPill";
+import { pendingSaves, setUnsaved, track } from "../pending";
 import {
   CONDITION_LABELS,
+  PLATFORM_LABELS,
+  type Claim,
   type Condition,
   type ListingPlatform,
   type Product,
-  type ProductPatch,
 } from "../types";
 
 const CLAUDE_URL = "https://claude.ai/new";
@@ -35,7 +35,62 @@ const CONDITION_OPTIONS = (Object.keys(CONDITION_LABELS) as Condition[]).map((va
   label: CONDITION_LABELS[value],
 }));
 
-type Busy = "prompt" | "apply" | "delete" | "publish" | "save" | null;
+type Busy = "prompt" | "apply" | "delete" | null;
+
+interface Field {
+  label: string;
+  /** The saved value as text. */
+  read: (product: Product) => string;
+  save: (id: string, text: string) => Promise<Product>;
+}
+
+const FIELDS = {
+  notes: {
+    label: "Notes for Claude",
+    read: (product) => product.notes ?? "",
+    save: (id, text) => patchProduct(id, { notes: text || null }),
+  },
+  title: {
+    label: "Title",
+    read: (product) => product.title,
+    save: (id, text) => patchProduct(id, { title: text }),
+  },
+  price: {
+    label: "Price (€)",
+    read: (product) => (product.price_cents === null ? "" : String(product.price_cents / 100)),
+    save: async (id, text) => patchProduct(id, { price_cents: parseCents(text) }),
+  },
+  condition: {
+    label: "Condition",
+    read: (product) => product.condition ?? "",
+    save: (id, text) => patchProduct(id, { condition: (text || null) as Condition | null }),
+  },
+  brand: {
+    label: "Brand",
+    read: (product) => product.brand ?? "",
+    save: (id, text) => patchProduct(id, { brand: text || null }),
+  },
+  size: {
+    label: "Size",
+    read: (product) => product.size ?? "",
+    save: (id, text) => patchProduct(id, { size: text || null }),
+  },
+  color: {
+    label: "Colour",
+    read: (product) => product.color ?? "",
+    save: (id, text) => patchProduct(id, { color: text || null }),
+  },
+  description: {
+    label: "Description (shared by Kleinanzeigen and Vinted)",
+    read: (product) => product.listings.find((listing) => listing.description !== null)?.description ?? "",
+    save: saveDescription,
+  },
+} satisfies Record<string, Field>;
+
+type FieldName = keyof typeof FIELDS;
+
+/** Text that differs from what is saved: being typed, being saved, or its save failed. */
+type Edits = Partial<Record<FieldName, { text: string; error: string | null }>>;
 
 interface ProductScreenProps {
   product: Product;
@@ -44,43 +99,113 @@ interface ProductScreenProps {
 }
 
 export function ProductScreen({ product: initial, onBack, onGone }: ProductScreenProps) {
+  /** Always as saved. What the person types lives in `edits` until it is saved too, so that a
+   * fresh read can replace the product at any moment. */
   const [product, setProduct] = useState(initial);
+  const [edits, setEdits] = useState<Edits>({});
+  const latestEdits = useRef<Edits>({});
   const [busy, setBusy] = useState<Busy>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
-  const [confirmDelete, setConfirmDelete] = useState<null | "photos" | "all">(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [panelOpen, setPanelOpen] = useState(false);
   const [promptText, setPromptText] = useState("");
   const [answer, setAnswer] = useState("");
 
-  /** Kleinanzeigen holds the description both platforms publish. */
-  const kleinanzeigen = product.listings.find((l) => l.platform === "kleinanzeigen");
-  const vinted = product.listings.find((l) => l.platform === "vinted");
-  const description = kleinanzeigen?.description ?? vinted?.description ?? "";
+  /** Saves run one after another, so that the last answer is also the newest. */
+  const saves = useRef<Promise<unknown>>(Promise.resolve());
+  /** Grows with every read and save. A read that is no longer the newest is dropped. */
+  const version = useRef(0);
+  const deleting = useRef(false);
+  const id = initial.id;
 
-  const refresh = async () => {
-    const fresh = await readProduct(product.id);
-    if (fresh) setProduct(fresh);
+  const changeEdits = (next: Edits) => {
+    latestEdits.current = next;
+    setEdits(next);
+    setUnsaved(Object.keys(next).length > 0);
   };
 
-  const savePatch = async (patch: ProductPatch) => {
-    await track(
-      (async () => {
+  const dropEdit = (name: FieldName) => {
+    const { [name]: _dropped, ...rest } = latestEdits.current;
+    changeEdits(rest);
+  };
+
+  useEffect(() => () => setUnsaved(false), []);
+
+  useEffect(
+    () =>
+      watchProducts(async (changed) => {
+        if (changed !== id || deleting.current) return;
+        const started = ++version.current;
         try {
-          await patchProduct(product.id, patch);
+          const fresh = await readProduct(id);
+          if (started !== version.current) return;
+          if (fresh) setProduct(fresh);
+          else setMessage({ kind: "err", text: "This product was deleted." });
         } catch (error) {
           setMessage({ kind: "err", text: messageOf(error) });
         }
-        await refresh();
-      })(),
-    );
+      }),
+    [id],
+  );
+
+  const inOrder = <T,>(save: () => Promise<T>): Promise<T> => {
+    const done = saves.current.then(save);
+    saves.current = done.catch(() => {});
+    return track(done);
   };
+
+  const showSaved = (saved: Product) => {
+    version.current += 1;
+    setProduct(saved);
+  };
+
+  const type = (name: FieldName, text: string) => {
+    const error = latestEdits.current[name]?.error ?? null;
+    changeEdits({ ...latestEdits.current, [name]: { text, error } });
+  };
+
+  const commit = (name: FieldName) => {
+    const edit = latestEdits.current[name];
+    if (!edit) return;
+    // After an error or during a save even the old text is sent: Notion may hold the newer one.
+    if (!edit.error && pendingSaves() === 0 && edit.text === FIELDS[name].read(product)) {
+      dropEdit(name);
+      return;
+    }
+    void inOrder(async () => {
+      try {
+        showSaved(await FIELDS[name].save(id, edit.text));
+        if (latestEdits.current[name]?.text === edit.text) dropEdit(name);
+        else if (latestEdits.current[name]) {
+          changeEdits({ ...latestEdits.current, [name]: { ...latestEdits.current[name], error: null } });
+        }
+      } catch (error) {
+        const text = latestEdits.current[name]?.text ?? edit.text;
+        changeEdits({
+          ...latestEdits.current,
+          [name]: { text, error: `Not saved: ${FIELDS[name].label}. ${messageOf(error)}` },
+        });
+      }
+    });
+  };
+
+  const field = (name: FieldName) => ({
+    label: FIELDS[name].label,
+    value: edits[name]?.text ?? FIELDS[name].read(product),
+    onChange: (text: string) => type(name, text),
+    onCommit: () => commit(name),
+  });
+
+  const saveErrors = Object.values(edits).flatMap((edit) => edit.error ?? []);
 
   const openPanel = async () => {
     setBusy("prompt");
     setMessage(null);
     try {
-      const built = await promptForProduct(product.id);
+      // The notes may have been left just now, and the prompt contains them.
+      await saves.current;
+      const built = await promptForProduct(id);
       setPromptText(built.prompt);
       setPanelOpen(true);
     } catch (error) {
@@ -91,14 +216,17 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   };
 
   const copyPrompt = async () => {
-    await navigator.clipboard.writeText(promptText);
-    setMessage({ kind: "ok", text: "Prompt copied." });
+    try {
+      await navigator.clipboard.writeText(promptText);
+      setMessage({ kind: "ok", text: "Prompt copied." });
+    } catch {
+      setMessage({ kind: "err", text: "The browser did not allow copying. Select the prompt and copy it by hand." });
+    }
   };
 
   const openFolder = async () => {
     try {
-      const folder = await photoFolder(product.id);
-      await openPath(folder);
+      const { folder } = await openPhotoFolder(id);
       setMessage({ kind: "ok", text: `Opened ${folder}` });
     } catch (error) {
       setMessage({ kind: "err", text: messageOf(error) });
@@ -113,10 +241,13 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     setBusy("apply");
     setMessage(null);
     try {
-      setProduct(await track(applyClaudeDraft(product.id, answer)));
+      showSaved(await inOrder(() => applyClaudeDraft(id, answer)));
+      // The answer replaced every field but the notes.
+      const { notes } = latestEdits.current;
+      changeEdits(notes ? { notes } : {});
       setPanelOpen(false);
       setAnswer("");
-      setMessage({ kind: "ok", text: "Applied. Ready to publish." });
+      setMessage({ kind: "ok", text: "Applied." });
     } catch (error) {
       setMessage({ kind: "err", text: messageOf(error) });
     } finally {
@@ -124,53 +255,16 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     }
   };
 
-  const send = async (platform: ListingPlatform, autoSubmit: boolean) => {
-    setBusy("publish");
-    setMessage(null);
-    try {
-      const outcome = await publish(product.id, platform, autoSubmit);
-      await refresh();
-      setMessage({
-        kind: "ok",
-        text: autoSubmit
-          ? `Published: ${outcome.url ?? "(see the browser)"}`
-          : "The form is open with everything filled in. Check it and press Veröffentlichen yourself.",
-      });
-    } catch (error) {
-      await refresh();
-      setMessage({ kind: "err", text: messageOf(error) });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const saveDescription = async (text: string) => {
-    await track(saveDescriptionOnBothPlatforms(text));
-  };
-
-  const saveDescriptionOnBothPlatforms = async (text: string) => {
-    const results = await Promise.allSettled([
-      saveListing(product.id, "kleinanzeigen", { description: text }),
-      saveListing(product.id, "vinted", { description: text }),
-    ]);
-    const failed = results.filter((result) => result.status === "rejected").length;
-    if (failed > 0) {
-      setMessage({
-        kind: "err",
-        text: `The description did not save for ${failed} of the two platforms, so their texts may now differ.`,
-      });
-    }
-    await refresh();
-  };
-
-  const remove = async (keepRecord: boolean) => {
+  const remove = async () => {
     setBusy("delete");
+    deleting.current = true;
     try {
-      await removeProduct(product.id, keepRecord);
+      await removeProduct(id);
       onGone();
     } catch (error) {
       setMessage({ kind: "err", text: messageOf(error) });
-      setConfirmDelete(null);
+      deleting.current = false;
+      setConfirmDelete(false);
       setBusy(null);
     }
   };
@@ -186,21 +280,20 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
         <button onClick={onBack}>Back</button>
       </div>
 
+      {product.claim && <p className="muted">{describeClaim(product.claim)}</p>}
+
       <div className="gallery editor-gallery">
         {product.photos.map((photo) => (
-          <div key={photo.id} className="ph">
-            <img src={convertFileSrc(photo.path)} alt="" />
+          <div key={photo.key} className="ph">
+            <img src={photoUrl(id, photo)} alt="" />
           </div>
         ))}
       </div>
 
       <TextArea
-        label="Notes for Claude"
+        {...field("notes")}
         hint="(they go into the prompt: size, marks, history, anything the photos do not show)"
         rows={3}
-        value={product.notes ?? ""}
-        onChange={(value) => setProduct({ ...product, notes: value })}
-        onCommit={(value) => savePatch({ notes: value || null })}
       />
 
       <div className="row editor-actions">
@@ -211,35 +304,26 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
               ? "Prepare for claude.ai"
               : "Rebuild the prompt"}
         </button>
-        {product.status !== "sold" && product.status !== "archived" && (
-          <button onClick={() => savePatch({ status: "sold" })} disabled={isBusy}>
-            Sold
+        <div className="spacer" />
+        {canDelete(product) && (
+          <button className="danger" onClick={() => setConfirmDelete(true)} disabled={isBusy}>
+            Delete
           </button>
         )}
-        <div className="spacer" />
-        <button className="danger" onClick={() => setConfirmDelete("photos")} disabled={isBusy}>
-          Delete photos, keep the record
-        </button>
-        <button className="danger" onClick={() => setConfirmDelete("all")} disabled={isBusy}>
-          Delete everything
-        </button>
       </div>
 
       {confirmDelete && (
         <ConfirmDialog
-          message={
-            confirmDelete === "photos"
-              ? "Delete the photos and keep the record?"
-              : "Delete this product for good? This cannot be undone."
-          }
+          message="Move this product with its photos to the Notion trash?"
           confirmLabel="Yes, delete"
           busy={busy === "delete"}
           busyLabel="Deleting…"
-          onConfirm={() => remove(confirmDelete === "photos")}
-          onCancel={() => setConfirmDelete(null)}
+          onConfirm={remove}
+          onCancel={() => setConfirmDelete(false)}
         />
       )}
 
+      <Banner message={saveErrors.length > 0 ? { kind: "err", text: saveErrors.join("\n") } : null} />
       <Banner message={message} onDismiss={() => setMessage(null)} />
 
       {panelOpen && (
@@ -263,7 +347,9 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
           <div className="row ai-row">
             <button onClick={copyPrompt}>Copy the prompt</button>
             <button onClick={openFolder}>Open photo folder</button>
-            <button onClick={() => openUrl(CLAUDE_URL)}>Open claude.ai</button>
+            <a className="btn" href={CLAUDE_URL} target="_blank" rel="noreferrer">
+              Open claude.ai
+            </a>
             <div className="spacer" />
             <button onClick={() => setPanelOpen(false)}>Close</button>
           </div>
@@ -286,87 +372,73 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
 
       <h2>Product fields</h2>
       <div className="cols-3">
-        <TextField
-          label="Title"
-          value={product.title}
-          onChange={(value) => setProduct({ ...product, title: value })}
-          onCommit={(value) => savePatch({ title: value })}
-        />
-        <TextField
-          label="Price (€)"
-          type="number"
-          value={product.price_cents === null ? "" : Math.round(product.price_cents / 100)}
-          onChange={(value) =>
-            setProduct({
-              ...product,
-              price_cents: value === "" ? null : Math.round(Number(value) * 100),
-            })
-          }
-          onCommit={(value) =>
-            savePatch({ price_cents: value === "" ? null : Math.round(Number(value) * 100) })
-          }
-        />
+        <TextField {...field("title")} />
+        <TextField {...field("price")} />
         <Dropdown
-          label="Condition"
-          value={product.condition ?? ""}
+          label={FIELDS.condition.label}
+          value={field("condition").value as Condition | ""}
           options={CONDITION_OPTIONS}
-          onChange={(value) => savePatch({ condition: value })}
+          onChange={(value) => {
+            type("condition", value ?? "");
+            commit("condition");
+          }}
         />
-        <TextField
-          label="Brand"
-          value={product.brand ?? ""}
-          onChange={(value) => setProduct({ ...product, brand: value })}
-          onCommit={(value) => savePatch({ brand: value || null })}
-        />
-        <TextField
-          label="Size"
-          value={product.size ?? ""}
-          onChange={(value) => setProduct({ ...product, size: value })}
-          onCommit={(value) => savePatch({ size: value || null })}
-        />
-        <TextField
-          label="Colour"
-          value={product.color ?? ""}
-          onChange={(value) => setProduct({ ...product, color: value })}
-          onCommit={(value) => savePatch({ color: value || null })}
-        />
+        <TextField {...field("brand")} />
+        <TextField {...field("size")} />
+        <TextField {...field("color")} />
       </div>
 
       <div className="platform-block description-block">
-        <TextArea
-          label="Description (shared by Kleinanzeigen and Vinted)"
-          rows={10}
-          value={description}
-          onChange={(value) =>
-            setProduct({
-              ...product,
-              listings: product.listings.map((listing) => ({
-                ...listing,
-                description: value,
-              })),
-            })
-          }
-          onCommit={saveDescription}
-        />
+        <TextArea {...field("description")} rows={10} />
       </div>
 
-      <PlatformBlock
-        platform="kleinanzeigen"
-        listing={kleinanzeigen}
-        canPublish={description.length > 0}
-        busy={isBusy}
-        onOpenForm={() => send("kleinanzeigen", false)}
-        onAutoSubmit={() => send("kleinanzeigen", true)}
-      />
-
-      <PlatformBlock
-        platform="vinted"
-        listing={vinted}
-        canPublish={description.length > 0}
-        busy={isBusy}
-        onOpenForm={() => send("vinted", false)}
-        onAutoSubmit={() => send("vinted", true)}
-      />
+      {(["kleinanzeigen", "vinted"] as const).map((platform) => (
+        <PlatformBlock
+          key={platform}
+          platform={platform}
+          listing={product.listings.find((listing) => listing.platform === platform)}
+        />
+      ))}
     </>
   );
+}
+
+/** Both platforms publish the same text. */
+async function saveDescription(id: string, text: string): Promise<Product> {
+  let saved: Product | null = null;
+  const failed: string[] = [];
+  for (const platform of ["kleinanzeigen", "vinted"] satisfies ListingPlatform[]) {
+    try {
+      saved = await saveListing(id, platform, { description: text });
+    } catch (error) {
+      failed.push(`${PLATFORM_LABELS[platform]}: ${messageOf(error)}`);
+    }
+  }
+  if (!saved || failed.length > 0) throw new Error(failed.join("\n"));
+  return saved;
+}
+
+/** Accepts "12.50" and "12,50". */
+function parseCents(text: string): number | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (!/^\d+([.,]\d{1,2})?$/.test(trimmed)) throw new Error("The price must be a number such as 12 or 12.50.");
+  return Math.round(Number(trimmed.replace(",", ".")) * 100);
+}
+
+/** The same rule as on the server, which has the last word. */
+function canDelete(product: Product): boolean {
+  return (
+    (product.status === "draft" || product.status === "ready") &&
+    !product.claim &&
+    product.listings.every(({ status }) => status !== "published" && status !== "check")
+  );
+}
+
+function describeClaim({ by, since, platform }: Claim): string {
+  const where = platform ? ` on ${PLATFORM_LABELS[platform]}` : "";
+  const when = since
+    ? ` since ${new Date(since).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`
+    : "";
+  return `Being published${where} by ${by ?? "somebody"}${when}.`;
 }
