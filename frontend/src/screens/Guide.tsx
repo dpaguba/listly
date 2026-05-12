@@ -17,9 +17,9 @@ export function GuideScreen({ onBack, onReplay }: GuideScreenProps) {
       </div>
 
       <p className="guide-lede">
-        Listly turns a pile of photos into a listing on Kleinanzeigen and Vinted. The writing is
-        done by Claude, in your own chat; the posting is done by a real browser, signed in as you.
-        Nothing leaves this machine, and nothing costs anything.
+        Listly turns a pile of photos into a listing for Kleinanzeigen and Vinted. Claude writes the
+        text in your own chat. Products and photos are kept in a Notion database that both of you
+        share, and Listly itself runs on your computer.
       </p>
 
       {GUIDE.map((step, index) => (

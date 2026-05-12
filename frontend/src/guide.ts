@@ -17,8 +17,8 @@ export const GUIDE: GuideStep[] = [
     illustration: "photos",
     title: "Drop the photos in",
     body: [
-      "Start a product and drag its photos onto the drop zone, or click to pick them from disk.",
-      "Each photo is turned upright, scaled to 2000 px on its longest side and kept on this machine. Twenty per product, which is what both platforms accept.",
+      "Start a product and drag its photos into the window, or click to choose them. HEIC photos from an iPhone work too.",
+      "Each photo is turned upright, scaled to 2000 px on its longest side, freed from its location data and saved to Notion. A product can have up to twenty.",
     ],
   },
   {
@@ -27,7 +27,7 @@ export const GUIDE: GuideStep[] = [
     title: "Let Claude write the listing",
     body: [
       "Press Prepare for claude.ai. Listly builds a long German prompt and puts your notes inside it.",
-      "Copy it, open a new chat, and drag the photos in from the folder Listly opens for you. No API key is involved: this goes through the claude.ai session you already pay for.",
+      "Copy it, open a new chat, and drag the photos in from the folder Listly opens for you. No API key is needed: this runs in your own claude.ai account.",
     ],
   },
   {
@@ -44,8 +44,8 @@ export const GUIDE: GuideStep[] = [
     illustration: "signin",
     title: "Sign in once per platform",
     body: [
-      "Open Settings and sign in to Kleinanzeigen and Vinted by hand, the way you normally would: password, two-factor, captcha, whatever they ask.",
-      "Listly keeps that browser profile and reuses it. Your listings go up as you, from your own machine and your own address.",
+      "Listly will post through a browser on your own computer. You sign in to Kleinanzeigen and Vinted there by hand once: password, two-factor, captcha, whatever they ask.",
+      "Publishing comes in a later step, so the sign-in buttons in Settings are still switched off.",
     ],
   },
   {
@@ -53,8 +53,8 @@ export const GUIDE: GuideStep[] = [
     illustration: "publish",
     title: "Publish, your way",
     body: [
-      "Open the form, filled in types everything and leaves the last click to you. Publish automatically does that click as well.",
-      "Use the first one until you have watched it work. And leave two to five minutes between posts: publishing in bulk is the surest way to get the account banned.",
+      "Publishing comes in a later step, and its buttons are switched off until then. For now, copy the title and the description into the form on the platform yourself.",
+      "Leave two to five minutes between posts. Publishing in bulk is the surest way to get the account banned.",
     ],
   },
 ];
@@ -69,22 +69,29 @@ export const GUIDE_NOTES: GuideNote[] = [
   {
     title: "Where your things live",
     body: [
-      "The database, the photos and the browser profiles all sit in one directory on this machine. Nothing is uploaded anywhere, and there is no account.",
-      "That also means nothing else has a copy. Back that directory up the way you back up any other personal files.",
+      "Products, texts and photos are in the shared Notion database. Both of you see the same list, and you can also open and edit it in Notion.",
+      "This computer keeps only a copy of the photos and your settings. If the copy is lost, Listly fetches the photos from Notion again.",
     ],
   },
   {
-    title: "When the form filling stops working",
+    title: "Two people, one list",
     body: [
-      "Kleinanzeigen and Vinted change their forms from time to time, and a listing that used to fill itself will suddenly fail on one field.",
-      "The failure names a screenshot and a copy of the page, both saved next to your data. That is what the selectors get updated against. It is the ordinary price of automating sites that have no public API.",
+      "Listly saves a field when you leave it, and only that field. If you both change the same field, the later save wins.",
+      "A change made on the other computer shows up when you open the product or the list again.",
     ],
   },
   {
-    title: "Categories are optional",
+    title: "When a save fails",
     body: [
-      "Settings can read each platform's category tree and store it. When it is there, Claude is asked to pick a real category path and Listly clicks through it for you.",
-      "Without it everything still works. You just choose the category by hand in the open form.",
+      "Listly needs the internet to reach Notion. If a save fails, your text stays in the field and the reason is shown. Click into the field and out again to retry.",
+      "The columns of the Notion database must keep their names and types. If one was changed, the message names it.",
+    ],
+  },
+  {
+    title: "Deleting",
+    body: [
+      "Drafts and ready products can be deleted. They go to the Notion trash, where you can restore them for a while.",
+      "Sold products stay as your record of sales, and a product that is or may be online has to be taken down first.",
     ],
   },
 ];
