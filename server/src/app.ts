@@ -109,7 +109,6 @@ export function createApp(deps: AppDeps): Hono {
 
   app.post("/api/products", async (c) => {
     const form = await readForm(c);
-    if (form.files.length === 0) throw fail(400, "Add at least one photo");
     checkPhotoCount(form.files.length);
     // Every photo must be readable before anything reaches Notion.
     const photos = await normalizeAll(form.files);
@@ -192,7 +191,7 @@ export function createApp(deps: AppDeps): Hono {
 
   app.put("/api/settings", async (c) => {
     const settings = await deps.settings.write(check(SettingsSchema, await readJson(c)));
-    return c.json({ settings, warning: null });
+    return c.json({ settings, warning: null, damaged: false });
   });
 
   app.get("/api/events", (c) =>
@@ -293,10 +292,9 @@ async function readForm(c: Context): Promise<{ notes: string | null; files: File
     throw fail(400, "The photos did not arrive completely. Try again.");
   }
   const notes = form.get("notes");
-  return {
-    notes: (typeof notes === "string" && notes.trim()) || null,
-    files: form.getAll("files").filter((entry): entry is File => entry instanceof File),
-  };
+  const files = form.getAll("files").filter((entry): entry is File => entry instanceof File);
+  if (files.length === 0) throw fail(400, "Add at least one photo");
+  return { notes: (typeof notes === "string" && notes.trim()) || null, files };
 }
 
 function readDraft(json: string): Draft {

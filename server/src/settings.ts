@@ -12,7 +12,6 @@ export const SettingsSchema = z
   .object({
     seller_postal_code: optionalText,
     seller_city: optionalText,
-    default_currency: z.string().transform((text) => text.trim() || "EUR"),
     /** Fill in the form on the platform, but leave the last click to the person. */
     stop_before_submit: z.boolean(),
     /** Offer "Direkt kaufen" on Kleinanzeigen. */
@@ -25,14 +24,20 @@ export type Settings = z.infer<typeof SettingsSchema>;
 const DEFAULTS: Settings = {
   seller_postal_code: null,
   seller_city: null,
-  default_currency: "EUR",
   stop_before_submit: false,
   direct_buy: false,
 };
 
+export interface SettingsAnswer {
+  settings: Settings;
+  /** For the person: why these are the defaults and not what was once saved. */
+  warning: string | null;
+  /** The file could not be read, so a "stop before submitting" saved in it is not known. */
+  damaged: boolean;
+}
+
 export interface SettingsStore {
-  /** The warning says why these are the defaults and not what the person once saved. */
-  read(): Promise<{ settings: Settings; warning: string | null }>;
+  read(): Promise<SettingsAnswer>;
   write(settings: Settings): Promise<Settings>;
 }
 
@@ -43,13 +48,14 @@ export function createSettings(file: string): SettingsStore {
       try {
         const saved: unknown = JSON.parse(await readFile(file, "utf8"));
         const known = SettingsSchema.partial().strip().parse(saved);
-        return { settings: { ...DEFAULTS, ...known }, warning: null };
+        return { settings: { ...DEFAULTS, ...known }, warning: null, damaged: false };
       } catch (error) {
-        const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-        const warning = missing
-          ? "No settings are saved on this computer yet. These are the defaults."
-          : `The settings file is damaged, so these are the defaults. Saving replaces it: ${file}`;
-        return { settings: DEFAULTS, warning };
+        // Nothing was saved on this computer yet.
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          return { settings: DEFAULTS, warning: null, damaged: false };
+        }
+        const warning = `The settings file is damaged, so these are the defaults. Saving replaces it: ${file}`;
+        return { settings: DEFAULTS, warning, damaged: true };
       }
     },
 
