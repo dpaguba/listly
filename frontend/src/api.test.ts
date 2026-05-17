@@ -1,104 +1,109 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const invoke = vi.fn();
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+import * as api from "./api";
 
-const api = await import("./api");
+const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
-  invoke.mockReset();
-  invoke.mockResolvedValue(undefined);
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const answer = (body: unknown, status = 200) =>
+  fetchMock.mockResolvedValueOnce(new Response(status === 204 ? null : JSON.stringify(body), { status }));
+
+const lastRequest = () => {
+  const [url, init] = fetchMock.mock.calls.at(-1)!;
+  return { url, method: init?.method ?? "GET", body: init?.body };
+};
+
+describe("the API layer", () => {
+  it("lists all products, or those with one status", async () => {
+    answer([]);
+    await api.listProducts();
+    expect(lastRequest()).toMatchObject({ url: "/api/products", method: "GET" });
+
+    answer([]);
+    await api.listProducts("sold");
+    expect(lastRequest().url).toBe("/api/products?status=sold");
+  });
+
+  it("reads a missing product as null", async () => {
+    answer({ error: "This product no longer exists" }, 404);
+    await expect(api.readProduct("p1")).resolves.toBeNull();
+  });
+
+  it("sends changes as JSON", async () => {
+    answer({ id: "p1" });
+    await api.patchProduct("p1", { title: "Jacke" });
+    expect(lastRequest()).toEqual({ url: "/api/products/p1", method: "PATCH", body: '{"title":"Jacke"}' });
+
+    answer({ id: "p1" });
+    await api.saveListing("p1", "vinted", { description: "x" });
+    expect(lastRequest()).toEqual({
+      url: "/api/products/p1/listings/vinted",
+      method: "PATCH",
+      body: '{"description":"x"}',
+    });
+
+    answer({ id: "p1" });
+    await api.applyClaudeDraft("p1", "{}");
+    expect(lastRequest()).toEqual({ url: "/api/products/p1/draft", method: "POST", body: '{"json":"{}"}' });
+  });
+
+  it("deletes a product", async () => {
+    answer(null, 204);
+    await api.removeProduct("p1");
+    expect(lastRequest()).toMatchObject({ url: "/api/products/p1", method: "DELETE" });
+  });
+
+  it("throws the text the server sent", async () => {
+    answer({ error: 'The Notion column "KA Status" is missing.' }, 500);
+    await expect(api.listProducts()).rejects.toThrow('The Notion column "KA Status" is missing.');
+  });
+
+  it("explains an answer that is not from Listly", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("<h1>Bad gateway</h1>", { status: 502 }));
+    await expect(api.listProducts()).rejects.toThrow("502");
+  });
+
+  it("says so when the server is not running", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(api.patchProduct("p1", {})).rejects.toThrow(/Listly is not running/);
+  });
 });
 
-describe("the command layer", () => {
-  it("asks for every product when no status is given", async () => {
-    await api.listProducts();
-    expect(invoke).toHaveBeenCalledWith("list_all_products", { status: null });
-  });
-
-  it("passes a status filter through", async () => {
-    await api.listProducts("sold");
-    expect(invoke).toHaveBeenCalledWith("list_all_products", { status: "sold" });
-  });
-
-  it("names each command the backend registered", async () => {
-    await api.readProduct("p1");
-    await api.addProduct("Größe L");
-    await api.patchProduct("p1", { title: "Jacke" });
-    await api.removeProduct("p1", true);
-    await api.addPhotos("p1", ["/tmp/a.jpg"]);
-    await api.promptForProduct("p1");
-    await api.applyClaudeDraft("p1", "{}");
-    await api.saveListing("p1", "vinted", { description: "x" });
-    await api.photoFolder("p1");
-    await api.publish("p1", "kleinanzeigen", true);
-    await api.openPlatformLogin("vinted");
-    await api.finishPlatformLogin("vinted");
-    await api.scrapeCategories("vinted");
-    await api.readSettings();
-    await api.writeSettings({
-      seller_postal_code: null,
-      seller_city: null,
-      default_currency: "EUR",
-    });
-
-    expect(invoke.mock.calls.map((call) => call[0])).toEqual([
-      "read_product",
-      "add_product",
-      "patch_product",
-      "remove_product",
-      "add_photos",
-      "prompt_for_product",
-      "apply_claude_draft",
-      "save_listing",
-      "photo_folder",
-      "publish",
-      "open_platform_login",
-      "finish_platform_login",
-      "scrape_categories",
-      "read_settings",
-      "write_settings",
-    ]);
-  });
-
-  it("sends the arguments each command expects", async () => {
-    await api.removeProduct("p1", true);
-    expect(invoke).toHaveBeenCalledWith("remove_product", { id: "p1", keepRecord: true });
-
-    await api.publish("p1", "vinted", false);
-    expect(invoke).toHaveBeenCalledWith("publish", {
-      id: "p1",
-      platform: "vinted",
-      autoSubmit: false,
-    });
-
-    await api.saveListing("p1", "kleinanzeigen", { description: "Text" });
-    expect(invoke).toHaveBeenCalledWith("save_listing", {
-      productId: "p1",
-      platform: "kleinanzeigen",
-      patch: { description: "Text" },
-    });
-  });
-
-  it("lets a backend failure reach the caller", async () => {
-    invoke.mockRejectedValueOnce("product not found");
-    await expect(api.readProduct("nope")).rejects.toBe("product not found");
+describe("watching for changes", () => {
+  it("passes on the product that changed, until it is stopped", () => {
+    const sources: { url: string; onmessage?: (event: { data: string }) => void; close: () => void }[] = [];
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        onmessage?: (event: { data: string }) => void;
+        close = vi.fn();
+        constructor(public url: string) {
+          sources.push(this);
+        }
+      },
+    );
+    const onChange = vi.fn();
+    const stop = api.watchProducts(onChange);
+    expect(sources[0]!.url).toBe("/api/events");
+    sources[0]!.onmessage!({ data: '{"productId":"p1"}' });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("p1");
+    stop();
+    expect(sources[0]!.close).toHaveBeenCalled();
   });
 });
 
 describe("messageOf", () => {
-  it("shows the backend string as it arrived", () => {
-    expect(api.messageOf("no kleinanzeigen draft, generate it first")).toBe(
-      "no kleinanzeigen draft, generate it first",
-    );
-  });
-
   it("unwraps an Error", () => {
     expect(api.messageOf(new Error("boom"))).toBe("boom");
   });
 
   it("never returns an empty message", () => {
     expect(api.messageOf(undefined)).toBe("undefined");
-    expect(api.messageOf({ code: 5 })).not.toBe("");
+    expect(api.messageOf("text")).toBe("text");
   });
 });

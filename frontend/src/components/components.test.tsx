@@ -2,9 +2,6 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const openUrl = vi.fn();
-vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => openUrl(url) }));
-
 import { Banner } from "./Banner";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { TextField } from "./Field";
@@ -113,6 +110,11 @@ describe("status pills", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("asks to check a listing that may be online", () => {
+    render(<ListingStatusPill status="check" />);
+    expect(screen.getByText("check by hand")).toBeInTheDocument();
+  });
+
   it("names a failure", () => {
     render(<ListingStatusPill status="failed" />);
     expect(screen.getByText("failed")).toBeInTheDocument();
@@ -135,69 +137,29 @@ describe("PlatformBlock", () => {
     updated_at: "",
   };
 
-  it("refuses to publish without a description", () => {
-    render(
-      <PlatformBlock
-        platform="vinted"
-        listing={undefined}
-        canPublish={false}
-        busy={false}
-        onOpenForm={vi.fn()}
-        onAutoSubmit={vi.fn()}
-      />,
-    );
+  it("shows the publish buttons disabled, with the reason", () => {
+    render(<PlatformBlock platform="vinted" listing={listing} />);
 
     expect(screen.getByRole("button", { name: /open the form/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /publish automatically/i })).toBeDisabled();
+    expect(screen.getByText("Publishing comes in a later step")).toBeInTheDocument();
   });
 
   it("shows the failure the last run produced", () => {
-    render(
-      <PlatformBlock
-        platform="vinted"
-        listing={listing}
-        canPublish
-        busy={false}
-        onOpenForm={vi.fn()}
-        onAutoSubmit={vi.fn()}
-      />,
-    );
-
+    render(<PlatformBlock platform="vinted" listing={listing} />);
     expect(screen.getByText(/fill title/)).toBeInTheDocument();
   });
 
-  it("opens the published listing in the real browser, not in the app window", async () => {
-    const user = userEvent.setup();
-    render(
-      <PlatformBlock
-        platform="vinted"
-        listing={listing}
-        canPublish
-        busy={false}
-        onOpenForm={vi.fn()}
-        onAutoSubmit={vi.fn()}
-      />,
-    );
-
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "https://www.vinted.de/items/1" }));
-
-    expect(openUrl).toHaveBeenCalledWith("https://www.vinted.de/items/1");
+  it("opens the published listing in a new tab", () => {
+    render(<PlatformBlock platform="vinted" listing={listing} />);
+    const link = screen.getByRole("link", { name: "https://www.vinted.de/items/1" });
+    expect(link).toHaveAttribute("href", "https://www.vinted.de/items/1");
+    expect(link).toHaveAttribute("target", "_blank");
   });
 
-  it("keeps both publish buttons out of reach while a publish is running", () => {
-    render(
-      <PlatformBlock
-        platform="kleinanzeigen"
-        listing={listing}
-        canPublish
-        busy
-        onOpenForm={vi.fn()}
-        onAutoSubmit={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole("button", { name: /open the form/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /publish automatically/i })).toBeDisabled();
+  it("does not link to an address that is not a web page", () => {
+    render(<PlatformBlock platform="vinted" listing={{ ...listing, external_url: "javascript:alert(1)" }} />);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getByText("javascript:alert(1)")).toBeInTheDocument();
   });
 });

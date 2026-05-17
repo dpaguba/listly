@@ -1,39 +1,34 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Product } from "../types";
+import { hasUnsaved } from "../pending";
+import type { Listing, Product, ProductPatch, Settings } from "../types";
+
+let productChanged: (productId: string) => void = () => {};
 
 const api = {
-  addPhotos: vi.fn(),
-  finishPlatformLogin: vi.fn(),
-  openPlatformLogin: vi.fn(),
-  readSettings: vi.fn(),
-  scrapeCategories: vi.fn(),
-  writeSettings: vi.fn(),
-  addProduct: vi.fn(),
   applyClaudeDraft: vi.fn(),
   listProducts: vi.fn(),
+  openPhotoFolder: vi.fn(),
   patchProduct: vi.fn(),
-  photoFolder: vi.fn(),
   promptForProduct: vi.fn(),
-  publish: vi.fn(),
   readProduct: vi.fn(),
+  readSettings: vi.fn(),
   removeProduct: vi.fn(),
   saveListing: vi.fn(),
-  messageOf: (error: unknown) => (typeof error === "string" ? error : String(error)),
+  writeSettings: vi.fn(),
+  photoUrl: (productId: string, photo: { key: string }) => `/photos/${productId}/${photo.key}`,
+  watchProducts: (listener: (productId: string) => void) => {
+    productChanged = listener;
+    return () => {};
+  },
+  messageOf: (error: unknown) => (typeof error === "string" ? error : (error as Error).message),
 };
 
 vi.mock("../api", () => api);
-vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset://${path}` }));
-vi.mock("@tauri-apps/api/webview", () => ({
-  getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
-}));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
-vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn(), openUrl: vi.fn() }));
 
 const { List } = await import("./List");
-const { NewProduct } = await import("./New");
 const { ProductScreen } = await import("./Product");
 const { SettingsScreen } = await import("./Settings");
 
@@ -54,6 +49,7 @@ function product(overrides: Partial<Product> = {}): Product {
     created_at: "",
     updated_at: "",
     sold_at: null,
+    claim: null,
     photos: [],
     listings: [
       {
@@ -89,22 +85,63 @@ function product(overrides: Partial<Product> = {}): Product {
   };
 }
 
+const withListing = (changes: Partial<Listing>) =>
+  product({ listings: product().listings.map((listing, i) => (i === 0 ? { ...listing, ...changes } : listing)) });
+
+const SETTINGS: Settings = {
+  seller_postal_code: null,
+  seller_city: null,
+  default_currency: "EUR",
+  stop_before_submit: false,
+  direct_buy: false,
+};
+
+/** The product as Notion has it. The fake saves write to it. */
+let stored: Product;
+
 beforeEach(() => {
   for (const mock of Object.values(api)) {
-    if (typeof mock === "function" && "mockReset" in mock) mock.mockReset();
+    if ("mockReset" in mock) mock.mockReset();
   }
+  stored = product();
   api.listProducts.mockResolvedValue([]);
-  api.readProduct.mockResolvedValue(product());
-  api.patchProduct.mockResolvedValue(undefined);
-  api.saveListing.mockResolvedValue(undefined);
-  api.readSettings.mockResolvedValue({
-    seller_postal_code: null,
-    seller_city: null,
-    default_currency: "EUR",
-  });
+  api.readProduct.mockImplementation(async () => stored);
+  api.patchProduct.mockImplementation(async (_id: string, patch: ProductPatch) => (stored = { ...stored, ...patch }));
+  api.saveListing.mockImplementation(
+    async (_id: string, platform: string, patch: object) =>
+      (stored = {
+        ...stored,
+        listings: stored.listings.map((listing) =>
+          listing.platform === platform ? { ...listing, ...patch } : listing,
+        ),
+      }),
+  );
+  api.readSettings.mockResolvedValue({ settings: SETTINGS, warning: null });
+  api.writeSettings.mockImplementation(async (settings: Settings) => ({ settings, warning: null }));
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
 });
+
+function openProduct(shown: Product = stored) {
+  stored = shown;
+  const onGone = vi.fn();
+  const view = render(<ProductScreen product={shown} onBack={vi.fn()} onGone={onGone} />);
+  return { onGone, ...view };
+}
+
+/** The server reports a change. */
+function changeElsewhere(id: string): void {
+  act(() => {
+    productChanged(id);
+  });
+}
+
+async function retype(label: string | RegExp, text: string) {
+  const field = screen.getByLabelText(label);
+  await userEvent.clear(field);
+  await userEvent.type(field, text);
+  return field;
+}
 
 describe("the product list", () => {
   it("asks the backend for the status the user picked", async () => {
@@ -140,159 +177,295 @@ describe("the product list", () => {
   });
 });
 
-describe("the new product screen", () => {
-  it("refuses to create a product with no photos", async () => {
-    const user = userEvent.setup();
-    render(<NewProduct onCreated={vi.fn()} onCancel={vi.fn()} />);
+describe("prices in the list", () => {
+  it.each([
+    [1250, "12.50 €"],
+    [4500, "45 €"],
+    [0, "0 €"],
+  ])("shows %i cents as %s", async (price_cents, text) => {
+    api.listProducts.mockResolvedValue([product({ price_cents })]);
+    render(<List onOpen={vi.fn()} />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+});
 
-    await user.click(screen.getByRole("button", { name: "Create product" }));
+describe("the product list and changes elsewhere", () => {
+  it("reads the list again when a product changed", async () => {
+    render(<List onOpen={vi.fn()} />);
+    await screen.findByText(/nothing here yet/i);
+    api.listProducts.mockResolvedValue([product({ photos: [{ key: "k1", name: "a.jpg" }] })]);
+    changeElsewhere("p1");
+    expect(await screen.findByText("Levis 501")).toBeInTheDocument();
+    expect(document.querySelector("img")).toHaveAttribute("src", "/photos/p1/k1");
+  });
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("at least one photo");
-    expect(api.addProduct).not.toHaveBeenCalled();
+  it("shows why the list could not be read", async () => {
+    api.listProducts.mockRejectedValue(new Error('The Notion column "KA Status" is missing.'));
+    render(<List onOpen={vi.fn()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent('"KA Status" is missing');
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
   });
 });
 
 describe("the product screen", () => {
-  it("sends the description to both platforms at once", async () => {
-    const user = userEvent.setup();
-    render(<ProductScreen product={product()} onBack={vi.fn()} onGone={vi.fn()} />);
-
-    const field = screen.getByLabelText(/description/i);
-    await user.clear(field);
-    await user.type(field, "Neue Beschreibung");
-    await user.tab();
+  it("sends the description to both platforms", async () => {
+    openProduct();
+    await retype(/description/i, "Neue Beschreibung");
+    await userEvent.tab();
 
     await waitFor(() => expect(api.saveListing).toHaveBeenCalledTimes(2));
-    expect(api.saveListing.mock.calls.map((call) => call[1])).toEqual([
-      "kleinanzeigen",
-      "vinted",
+    expect(api.saveListing.mock.calls).toEqual([
+      ["p1", "kleinanzeigen", { description: "Neue Beschreibung" }],
+      ["p1", "vinted", { description: "Neue Beschreibung" }],
     ]);
   });
 
-  it("reads the product back after a field is saved, rather than trusting the answer", async () => {
-    const user = userEvent.setup();
-    const withPhoto = product({
-      photos: [
-        {
-          id: "photo-1",
-          product_id: "p1",
-          filename: "a.jpg",
-          position: 0,
-          width: 2000,
-          height: 1500,
-          created_at: "",
-          path: "/data/uploads/p1/a.jpg",
-        },
-      ],
-    });
-    api.readProduct.mockResolvedValue({ ...withPhoto, brand: "Levis" });
-    const { container } = render(
-      <ProductScreen product={withPhoto} onBack={vi.fn()} onGone={vi.fn()} />,
+  it("saves only the field that was changed, and nothing for a mere visit", async () => {
+    openProduct();
+    await userEvent.click(screen.getByLabelText("Title"));
+    await userEvent.tab();
+    await retype("Brand", "Lee");
+    await userEvent.tab();
+    await waitFor(() => expect(api.patchProduct).toHaveBeenCalledExactlyOnceWith("p1", { brand: "Lee" }));
+  });
+
+  it("shows and saves cents, with a comma too", async () => {
+    openProduct(product({ price_cents: 1250 }));
+    expect(screen.getByLabelText(/price/i)).toHaveValue("12.5");
+    await retype(/price/i, "9,99");
+    await userEvent.tab();
+    await waitFor(() => expect(api.patchProduct).toHaveBeenCalledWith("p1", { price_cents: 999 }));
+  });
+
+  it("does not save a price that is not a number", async () => {
+    openProduct();
+    const field = await retype(/price/i, "zwölf");
+    await userEvent.tab();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/price/i);
+    expect(field).toHaveValue("zwölf");
+    expect(api.patchProduct).not.toHaveBeenCalled();
+  });
+
+  it("shows the error of a failed save and keeps the text, also after a refetch", async () => {
+    openProduct();
+    api.patchProduct.mockRejectedValueOnce(new Error("Could not reach Notion."));
+    const field = await retype("Brand", "Lee");
+    await userEvent.tab();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach Notion.");
+    stored = { ...stored, brand: "Wrangler", size: "XL" };
+    changeElsewhere("p1");
+    await waitFor(() => expect(screen.getByLabelText("Size")).toHaveValue("XL"));
+    expect(field).toHaveValue("Lee");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not reach Notion.");
+    expect(hasUnsaved()).toBe(true);
+
+    await userEvent.click(field);
+    await userEvent.tab();
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(stored.brand).toBe("Lee");
+    expect(hasUnsaved()).toBe(false);
+  });
+
+  it("does not overwrite the field being typed in when another change arrives", async () => {
+    openProduct();
+    const title = await retype("Title", "Levis 501 bl");
+    stored = { ...stored, title: "From the other window", brand: "Lee" };
+    changeElsewhere("p1");
+    await waitFor(() => expect(screen.getByLabelText("Brand")).toHaveValue("Lee"));
+    expect(title).toHaveValue("Levis 501 bl");
+  });
+
+  it("ignores changes of other products", async () => {
+    openProduct();
+    changeElsewhere("p2");
+    expect(api.readProduct).not.toHaveBeenCalled();
+  });
+
+  it("keeps what was typed while the save before it was running", async () => {
+    openProduct();
+    let finish!: () => void;
+    api.patchProduct.mockImplementationOnce(
+      (_id, patch) => new Promise((resolve) => (finish = () => resolve((stored = { ...stored, ...patch })))),
     );
-
-    const brand = screen.getByLabelText("Brand");
-    await user.clear(brand);
-    await user.type(brand, "Levis");
-    await user.tab();
-
-    await waitFor(() => expect(api.readProduct).toHaveBeenCalledWith("p1"));
-    expect(container.querySelectorAll("img")).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: /publish automatically/i })).toHaveLength(2);
+    const brand = await retype("Brand", "Lee");
+    await userEvent.tab();
+    await userEvent.type(brand, " Cooper");
+    await act(async () => finish());
+    expect(brand).toHaveValue("Lee Cooper");
   });
 
-  it("warns when the description saved for only one platform", async () => {
-    const user = userEvent.setup();
-    api.saveListing.mockResolvedValueOnce(undefined).mockRejectedValueOnce("nope");
-    render(<ProductScreen product={product()} onBack={vi.fn()} onGone={vi.fn()} />);
-
-    const field = screen.getByLabelText(/description/i);
-    await user.clear(field);
-    await user.type(field, "x");
-    await user.tab();
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("1 of the two platforms");
+  it("saves the old text again when it is typed back while the new one is being saved", async () => {
+    openProduct();
+    let finish!: () => void;
+    api.patchProduct.mockImplementationOnce(
+      (_id, patch) => new Promise((resolve) => (finish = () => resolve((stored = { ...stored, ...patch })))),
+    );
+    await retype("Brand", "Lee");
+    await userEvent.tab();
+    await retype("Brand", "Levis");
+    await userEvent.tab();
+    await act(async () => finish());
+    await waitFor(() => expect(hasUnsaved()).toBe(false));
+    expect(stored.brand).toBe("Levis");
+    expect(screen.getByLabelText("Brand")).toHaveValue("Levis");
   });
 
-  it("shows every issue the backend found in the draft", async () => {
-    const user = userEvent.setup();
+  it("ignores a refetch that started before a save ended", async () => {
+    openProduct();
+    let answer!: (product: Product) => void;
+    api.readProduct.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    changeElsewhere("p1");
+    const before = stored;
+    const brand = await retype("Brand", "Lee");
+    await userEvent.tab();
+    await waitFor(() => expect(hasUnsaved()).toBe(false));
+    await act(async () => answer(before));
+    expect(brand).toHaveValue("Lee");
+  });
+
+  it("names the platform whose description did not save, and keeps the text", async () => {
+    openProduct();
+    api.saveListing.mockResolvedValueOnce(stored).mockRejectedValueOnce(new Error("nope"));
+    const field = await retype(/description/i, "x");
+    await userEvent.tab();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Vinted");
+    expect(alert).toHaveTextContent("nope");
+    expect(field).toHaveValue("x");
+  });
+
+  it("shows its photos through the server", () => {
+    const { container } = openProduct(product({ photos: [{ key: "k1", name: "a.jpg" }] }));
+    expect(container.querySelector("img")).toHaveAttribute("src", "/photos/p1/k1");
+  });
+
+  it("shows every issue found in the draft and keeps the answer", async () => {
     api.promptForProduct.mockResolvedValue({ prompt: "Du bist…", photo_count: 2 });
     api.applyClaudeDraft.mockRejectedValue(
-      "That JSON does not match the expected shape:\n• title: at least 3 characters",
+      new Error("That JSON does not match the expected shape:\n• title: at least 3 characters"),
     );
-    render(<ProductScreen product={product()} onBack={vi.fn()} onGone={vi.fn()} />);
+    openProduct();
 
-    await user.click(screen.getByRole("button", { name: /rebuild the prompt/i }));
+    await userEvent.click(screen.getByRole("button", { name: /rebuild the prompt/i }));
+    expect(screen.getByRole("link", { name: "Open claude.ai" })).toHaveAttribute("target", "_blank");
     const answer = await screen.findByLabelText(/json answer/i);
-    await user.type(answer, "{{}");
-    await user.click(screen.getByRole("button", { name: "Apply the answer" }));
+    await userEvent.type(answer, "{{}");
+    await userEvent.click(screen.getByRole("button", { name: "Apply the answer" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("at least 3 characters");
+    expect(answer).toHaveValue("{}");
+  });
+
+  it("opens the photo folder", async () => {
+    api.promptForProduct.mockResolvedValue({ prompt: "Du bist…", photo_count: 2 });
+    api.openPhotoFolder.mockResolvedValue({ folder: "/data/photo-folders/p1" });
+    openProduct();
+    await userEvent.click(screen.getByRole("button", { name: /rebuild the prompt/i }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open photo folder" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("/data/photo-folders/p1");
   });
 
   it("asks before deleting and only then deletes", async () => {
-    const user = userEvent.setup();
-    const onGone = vi.fn();
     api.removeProduct.mockResolvedValue(undefined);
-    render(<ProductScreen product={product()} onBack={vi.fn()} onGone={onGone} />);
+    const { onGone } = openProduct();
 
-    await user.click(screen.getByRole("button", { name: /delete everything/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(api.removeProduct).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
 
-    await user.click(screen.getByRole("button", { name: "Yes, delete" }));
-
-    await waitFor(() => expect(api.removeProduct).toHaveBeenCalledWith("p1", false));
-    expect(onGone).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onGone).toHaveBeenCalledOnce());
+    expect(api.removeProduct).toHaveBeenCalledWith("p1");
+    changeElsewhere("p1");
+    expect(api.readProduct).not.toHaveBeenCalled();
   });
 
-  it("keeps the record when only the photos are deleted", async () => {
-    const user = userEvent.setup();
-    api.removeProduct.mockResolvedValue(undefined);
-    render(<ProductScreen product={product()} onBack={vi.fn()} onGone={vi.fn()} />);
-
-    await user.click(screen.getByRole("button", { name: /delete photos/i }));
-    await user.click(screen.getByRole("button", { name: "Yes, delete" }));
-
-    await waitFor(() => expect(api.removeProduct).toHaveBeenCalledWith("p1", true));
+  it.each([
+    ["sold", product({ status: "sold" })],
+    ["published", product({ status: "published" })],
+    ["archived", product({ status: "archived" })],
+    ["online on one platform", withListing({ status: "published" })],
+    ["possibly online", withListing({ status: "check" })],
+    ["being published", product({ claim: { by: "Mia", since: null, platform: null } })],
+  ])("offers no Delete for a product that is %s", (_name, shown) => {
+    openProduct(shown);
+    expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 
-  it("marks a product sold", async () => {
-    const user = userEvent.setup();
-    render(<ProductScreen product={product()} onBack={vi.fn()} onGone={vi.fn()} />);
-
-    await user.click(screen.getByRole("button", { name: "Sold" }));
-
-    await waitFor(() =>
-      expect(api.patchProduct).toHaveBeenCalledWith("p1", { status: "sold" }),
-    );
-  });
-
-  it("offers no Sold button for something already sold", () => {
-    render(
-      <ProductScreen product={product({ status: "sold" })} onBack={vi.fn()} onGone={vi.fn()} />,
-    );
+  it("no longer deletes only the photos, and has no Sold button yet", () => {
+    openProduct();
+    expect(screen.queryByRole("button", { name: /photos, keep/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sold" })).not.toBeInTheDocument();
   });
 
-  it("refreshes the listing state after a failed publish so the error shows", async () => {
-    const user = userEvent.setup();
-    api.publish.mockRejectedValue("step \"fill title\" failed");
-    render(<ProductScreen product={product()} onBack={vi.fn()} onGone={vi.fn()} />);
-
-    await user.click(screen.getAllByRole("button", { name: /publish automatically/i })[0]!);
-
-    await waitFor(() => expect(api.readProduct).toHaveBeenCalledWith("p1"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("fill title");
+  it("says who is publishing it, as far as that is known", () => {
+    const { unmount } = openProduct(
+      product({ claim: { by: "Mia", since: "2026-12-24T10:00:00.000Z", platform: "vinted" } }),
+    );
+    expect(screen.getByText(/being published on Vinted by Mia since .*2026/i)).toBeInTheDocument();
+    unmount();
+    openProduct(product({ claim: { by: null, since: null, platform: null } }));
+    expect(screen.getByText("Being published by somebody.")).toBeInTheDocument();
   });
 
-  it("cannot publish a product with no description", () => {
-    const empty = product({
-      listings: product().listings.map((listing) => ({ ...listing, description: null })),
-    });
-    render(<ProductScreen product={empty} onBack={vi.fn()} onGone={vi.fn()} />);
+  it("says when the product was deleted elsewhere", async () => {
+    openProduct();
+    api.readProduct.mockResolvedValueOnce(null);
+    changeElsewhere("p1");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/deleted/i);
+  });
+});
 
-    for (const button of screen.getAllByRole("button", { name: /publish automatically/i })) {
-      expect(button).toBeDisabled();
-    }
+describe("the settings", () => {
+  it("shows the warning about a damaged file until something is saved", async () => {
+    api.readSettings.mockResolvedValue({ settings: SETTINGS, warning: "The settings file is damaged" });
+    render(<SettingsScreen onBack={vi.fn()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The settings file is damaged");
+
+    await userEvent.click(screen.getByLabelText("City"));
+    await userEvent.tab();
+    expect(api.writeSettings).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByLabelText("City"), "Berlin");
+    await userEvent.tab();
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(api.writeSettings).toHaveBeenCalledWith({ ...SETTINGS, seller_city: "Berlin" });
+  });
+
+  it("switches the two publishing options, both off at first", async () => {
+    render(<SettingsScreen onBack={vi.fn()} />);
+    const stop = await screen.findByRole("checkbox", { name: /stop before submitting/i });
+    const direct = screen.getByRole("checkbox", { name: "Offer Direkt kaufen" });
+    expect(stop).not.toBeChecked();
+    expect(direct).not.toBeChecked();
+    await userEvent.click(direct);
+    await waitFor(() => expect(direct).toBeChecked());
+    await userEvent.click(stop);
+    expect(api.writeSettings).toHaveBeenLastCalledWith({ ...SETTINGS, direct_buy: true, stop_before_submit: true });
+  });
+
+  it("keeps the text after a failed save", async () => {
+    api.writeSettings.mockRejectedValue(new Error("disk full"));
+    render(<SettingsScreen onBack={vi.fn()} />);
+    const city = await screen.findByLabelText("City");
+    await userEvent.type(city, "Berlin");
+    await userEvent.tab();
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(city).toHaveValue("Berlin");
+  });
+
+  it("does not wipe a field typed in while another one is being saved", async () => {
+    let finish!: () => void;
+    api.writeSettings.mockImplementationOnce(
+      (settings: Settings) => new Promise((resolve) => (finish = () => resolve({ settings, warning: null }))),
+    );
+    render(<SettingsScreen onBack={vi.fn()} />);
+    await userEvent.type(await screen.findByLabelText(/postal code/i), "10115");
+    await userEvent.tab();
+    await userEvent.type(screen.getByLabelText("City"), "Dort");
+    await act(async () => finish());
+    expect(screen.getByLabelText("City")).toHaveValue("Dort");
   });
 });
 

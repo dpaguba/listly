@@ -1,83 +1,70 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-type CloseHandler = (event: { preventDefault: () => void }) => void | Promise<void>;
-
-let onClose: CloseHandler | null = null;
-const destroy = vi.fn();
-
-vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => ({
-    onCloseRequested: (handler: CloseHandler) => {
-      onClose = handler;
-      return Promise.resolve(() => {});
-    },
-    destroy,
-  }),
-}));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./api", () => ({
   listProducts: vi.fn().mockResolvedValue([]),
   readProduct: vi.fn().mockResolvedValue(null),
+  watchProducts: () => () => {},
   messageOf: (error: unknown) => String(error),
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => path }));
-
 const { App } = await import("./App");
-const { track } = await import("./pending");
+const { setUnsaved, track } = await import("./pending");
 const { markOnboardingDone, onboardingDone } = await import("./onboarding");
 const { GUIDE } = await import("./guide");
 
-function closeRequest() {
-  const preventDefault = vi.fn();
-  return { event: { preventDefault }, preventDefault };
-}
+/** Whether the browser would ask before closing the tab. */
+const asksBeforeClosing = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
 beforeEach(() => {
-  onClose = null;
-  destroy.mockReset();
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
   markOnboardingDone();
 });
+afterEach(() => setUnsaved(false));
 
-describe("closing the window", () => {
-  it("lets the window close when nothing is being saved", async () => {
+describe("closing the tab", () => {
+  it("asks only while a save is running or a text is not saved", async () => {
     render(<App />);
-    await waitFor(() => expect(onClose).not.toBeNull());
-
-    const { event, preventDefault } = closeRequest();
-    await onClose!(event);
-
-    expect(preventDefault).not.toHaveBeenCalled();
-    expect(destroy).not.toHaveBeenCalled();
-  });
-
-  it("holds the window open until a save in flight has finished", async () => {
-    render(<App />);
-    await waitFor(() => expect(onClose).not.toBeNull());
+    expect(asksBeforeClosing()).toBe(false);
 
     let finish!: () => void;
     const save = track(new Promise<void>((resolve) => (finish = resolve)));
+    expect(asksBeforeClosing()).toBe(true);
+    finish();
+    await save;
+    expect(asksBeforeClosing()).toBe(false);
 
-    const { event, preventDefault } = closeRequest();
-    let closing!: void | Promise<void>;
-    await act(async () => {
-      closing = onClose!(event);
-    });
+    setUnsaved(true);
+    expect(asksBeforeClosing()).toBe(true);
+  });
+});
 
-    expect(preventDefault).toHaveBeenCalledOnce();
-    expect(destroy).not.toHaveBeenCalled();
+describe("leaving a screen", () => {
+  const openGuide = () => userEvent.click(screen.getByRole("button", { name: "How it works" }));
+  const guide = () => screen.queryByRole("heading", { name: "How it works" });
 
-    await act(async () => {
-      finish();
-      await save;
-      await closing;
-    });
+  it("waits for a save in flight", async () => {
+    render(<App />);
+    let finish!: () => void;
+    void track(new Promise<void>((resolve) => (finish = resolve)));
+    await openGuide();
+    expect(guide()).not.toBeInTheDocument();
+    await act(async () => finish());
+    await waitFor(() => expect(guide()).toBeInTheDocument());
+  });
 
-    expect(destroy).toHaveBeenCalledOnce();
+  it("asks before dropping a text that is not saved", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<App />);
+    setUnsaved(true);
+    await openGuide();
+    expect(guide()).not.toBeInTheDocument();
+    await openGuide();
+    expect(guide()).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    confirm.mockRestore();
   });
 });
 
