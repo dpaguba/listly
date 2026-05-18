@@ -7,7 +7,6 @@ import { createSettings, type Settings } from "../src/settings.js";
 const DEFAULTS: Settings = {
   seller_postal_code: null,
   seller_city: null,
-  default_currency: "EUR",
   stop_before_submit: false,
   direct_buy: false,
 };
@@ -21,10 +20,8 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true }));
 
 describe("settings", () => {
-  it("gives the defaults and a warning while there is no file, and creates none", async () => {
-    const { settings, warning } = await createSettings(file).read();
-    expect(settings).toEqual(DEFAULTS);
-    expect(warning).toContain("defaults");
+  it("gives the defaults on the first start, and creates no file", async () => {
+    expect(await createSettings(file).read()).toEqual({ settings: DEFAULTS, warning: null, damaged: false });
     expect(await readdir(dir)).toEqual([]);
   });
 
@@ -32,8 +29,9 @@ describe("settings", () => {
     "gives the defaults and a warning for the damaged file %s, and leaves it alone",
     async (content) => {
       await writeFile(file, content);
-      const { settings, warning } = await createSettings(file).read();
+      const { settings, warning, damaged } = await createSettings(file).read();
       expect(settings).toEqual(DEFAULTS);
+      expect(damaged).toBe(true);
       expect(warning).toContain(file);
       expect(await readFile(file, "utf8")).toBe(content);
     },
@@ -43,21 +41,22 @@ describe("settings", () => {
     const saved = { ...DEFAULTS, seller_postal_code: "10115", seller_city: "Berlin", stop_before_submit: true };
     const settings = createSettings(path.join(dir, "new", "settings.json"));
     expect(await settings.write(saved)).toEqual(saved);
-    expect(await settings.read()).toEqual({ settings: saved, warning: null });
+    expect(await settings.read()).toEqual({ settings: saved, warning: null, damaged: false });
     expect(await readdir(path.join(dir, "new"))).toEqual(["settings.json"]);
   });
 
   it("stores blank texts as not set", async () => {
     const settings = createSettings(file);
-    await settings.write({ ...DEFAULTS, seller_postal_code: "  ", seller_city: "", default_currency: " " });
+    await settings.write({ ...DEFAULTS, seller_postal_code: "  ", seller_city: "" });
     expect((await settings.read()).settings).toEqual(DEFAULTS);
   });
 
-  it("uses the default for a setting an older file does not have", async () => {
-    await writeFile(file, '{"seller_city": "Berlin"}');
+  it("reads an older file that lacks a setting and has the former currency", async () => {
+    await writeFile(file, '{"seller_city": "Berlin", "default_currency": "CHF"}');
     expect(await createSettings(file).read()).toEqual({
       settings: { ...DEFAULTS, seller_city: "Berlin" },
       warning: null,
+      damaged: false,
     });
   });
 });

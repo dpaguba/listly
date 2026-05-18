@@ -328,6 +328,15 @@ describe("photos", () => {
     expect(photos.map((photo) => notion.download(photo.url))).toEqual(jpegs);
   });
 
+  it("refuses an upload without files and writes nothing", async () => {
+    const { id } = await newProduct("draft", jpegs);
+    const writes = notion.count("pages.update");
+    const response = await call("POST", `/api/products/${id}/photos`, { body: form([], "only notes") });
+    expect(response.status).toBe(400);
+    expect(await errorOf(response)).toContain("at least one photo");
+    expect(notion.count("pages.update")).toBe(writes);
+  });
+
   it("adds none when there would be more than 20, or one is bad", async () => {
     const { id } = await newProduct("draft", jpegs);
     const uploads = notion.count("fileUploads.create");
@@ -426,12 +435,20 @@ describe("errors", () => {
 });
 
 describe("settings", () => {
-  it("reads, warns and saves", async () => {
-    const first = (await (await call("GET", "/api/settings")).json()) as { settings: object; warning: string };
-    expect(first.warning).toBeTruthy();
+  it("reads, warns about a damaged file and saves", async () => {
+    await writeFile(path.join(dir, "settings.json"), "{ broken");
+    const first = (await (await call("GET", "/api/settings")).json()) as { settings: object };
+    expect(first).toMatchObject({ warning: expect.stringContaining("damaged"), damaged: true });
     const json = { ...first.settings, seller_city: "Berlin", direct_buy: true };
-    expect(await (await call("PUT", "/api/settings", { json })).json()).toEqual({ settings: json, warning: null });
-    expect(await (await call("GET", "/api/settings")).json()).toEqual({ settings: json, warning: null });
+    expect(await (await call("PUT", "/api/settings", { json })).json()).toEqual({ settings: json, warning: null, damaged: false });
+    expect(await (await call("GET", "/api/settings")).json()).toEqual({ settings: json, warning: null, damaged: false });
+  });
+
+  it("knows no currency any more", async () => {
+    const { settings } = (await (await call("GET", "/api/settings")).json()) as { settings: object };
+    expect(settings).not.toHaveProperty("default_currency");
+    const json = { ...settings, default_currency: "EUR" };
+    expect((await call("PUT", "/api/settings", { json })).status).toBe(400);
   });
 
   it("refuses an incomplete set, which would reset the rest", async () => {
