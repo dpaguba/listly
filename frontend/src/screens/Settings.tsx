@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { messageOf, readSettings, writeSettings } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextField } from "../components/Field";
-import { track } from "../pending";
+import { pendingSaves, setUnsaved, track } from "../pending";
 import { applyTheme, currentTheme, type Theme } from "../theme";
 import { PLATFORM_LABELS, PUBLISHING_HINT, type ListingPlatform, type Settings } from "../types";
 
@@ -15,34 +15,53 @@ const THEMES: { value: Theme; label: string }[] = [
 
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  /** The same as `settings`, but readable while a save is running. */
+  const shown = useRef<Settings | null>(null);
   const saved = useRef<Settings | null>(null);
+  /** Saves run one after another, so that the last one is what the file keeps. */
+  const saves = useRef<Promise<unknown>>(Promise.resolve());
   const [warning, setWarning] = useState<string | null>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
   const [theme, setTheme] = useState<Theme>(() => currentTheme());
+
+  const show = (next: Settings) => {
+    shown.current = next;
+    setSettings(next);
+    setUnsaved(!isSame(next, saved.current));
+  };
+
+  useEffect(() => () => setUnsaved(false), []);
 
   useEffect(() => {
     readSettings()
       .then((answer) => {
         saved.current = answer.settings;
-        setSettings(answer.settings);
+        show(answer.settings);
         setWarning(answer.warning);
       })
       .catch((error) => setMessage({ kind: "err", text: messageOf(error) }));
   }, []);
 
   const save = async (next: Settings) => {
-    setSettings(next);
+    show(next);
     // Leaving a field unchanged must not replace a damaged file with the defaults.
-    if (JSON.stringify(next) === JSON.stringify(saved.current)) return;
-    try {
-      const answer = await track(writeSettings(next));
-      saved.current = answer.settings;
-      setWarning(answer.warning);
-      setSettings((current) => current && takeOver(current, next, answer.settings));
-      setMessage({ kind: "ok", text: "Saved." });
-    } catch (error) {
-      setMessage({ kind: "err", text: `Not saved. ${messageOf(error)}` });
+    if (isSame(next, saved.current) && pendingSaves() === 0) {
+      setMessage((current) => (current?.kind === "err" ? null : current));
+      return;
     }
+    const done = saves.current.then(async () => {
+      try {
+        const answer = await writeSettings(next);
+        saved.current = answer.settings;
+        setWarning(answer.warning);
+        show(takeOver(shown.current ?? next, next, answer.settings));
+        setMessage({ kind: "ok", text: "Saved." });
+      } catch (error) {
+        setMessage({ kind: "err", text: `Not saved. ${messageOf(error)}` });
+      }
+    });
+    saves.current = done;
+    await track(done);
   };
 
   if (!settings) {
@@ -87,20 +106,14 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           label="Postal code"
           hint="(pre-fills the Kleinanzeigen form)"
           value={settings.seller_postal_code ?? ""}
-          onChange={(value) => setSettings({ ...settings, seller_postal_code: value })}
+          onChange={(value) => show({ ...settings, seller_postal_code: value })}
           onCommit={(value) => save({ ...settings, seller_postal_code: value || null })}
         />
         <TextField
           label="City"
           value={settings.seller_city ?? ""}
-          onChange={(value) => setSettings({ ...settings, seller_city: value })}
+          onChange={(value) => show({ ...settings, seller_city: value })}
           onCommit={(value) => save({ ...settings, seller_city: value || null })}
-        />
-        <TextField
-          label="Default currency"
-          value={settings.default_currency}
-          onChange={(value) => setSettings({ ...settings, default_currency: value })}
-          onCommit={(value) => save({ ...settings, default_currency: value || "EUR" })}
         />
       </div>
 
@@ -142,6 +155,10 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       ))}
     </>
   );
+}
+
+function isSame(a: Settings, b: Settings | null): boolean {
+  return b !== null && (Object.keys(b) as (keyof Settings)[]).every((key) => a[key] === b[key]);
 }
 
 /** The saved values, except where the person has typed something else in the meantime. */

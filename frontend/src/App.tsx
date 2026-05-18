@@ -40,7 +40,7 @@ export function App() {
       await whenIdle();
       setMessage(null);
     }
-    if (hasUnsaved() && !window.confirm("Some text on this page is not saved. Leave anyway?")) return;
+    if (hasUnsaved() && !window.confirm("Something on this page is not saved. Leave anyway?")) return;
     setView(next);
   };
 

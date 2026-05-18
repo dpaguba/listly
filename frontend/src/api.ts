@@ -99,9 +99,15 @@ export function writeSettings(settings: Settings): Promise<SettingsAnswer> {
   return request("PUT", "/settings", settings);
 }
 
-/** Calls back whenever the server on this computer has changed a product. Returns how to stop. */
-export function watchProducts(onChange: (productId: string) => void): () => void {
+/** Calls back whenever the server on this computer has changed a product, and with null when any
+ * may have changed because the connection was lost for a while. Returns how to stop. */
+export function watchProducts(onChange: (productId: string | null) => void): () => void {
   const source = new EventSource("/api/events");
+  let opened = false;
+  source.onopen = () => {
+    if (opened) onChange(null);
+    opened = true;
+  };
   source.onmessage = (event) => onChange((JSON.parse(event.data) as { productId: string }).productId);
   return () => source.close();
 }

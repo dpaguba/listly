@@ -65,7 +65,6 @@ export type ListingPatch = Partial<Pick<Listing, "title" | "description" | "cate
 export interface Settings {
   seller_postal_code: string | null;
   seller_city: string | null;
-  default_currency: string;
   stop_before_submit: boolean;
   direct_buy: boolean;
 }
@@ -74,6 +73,7 @@ export interface SettingsAnswer {
   settings: Settings;
   /** Why these are the defaults and not what was saved once. */
   warning: string | null;
+  damaged: boolean;
 }
 
 export interface PromptForProduct {

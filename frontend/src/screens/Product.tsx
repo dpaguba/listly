@@ -111,6 +111,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   const [panelOpen, setPanelOpen] = useState(false);
   const [promptText, setPromptText] = useState("");
   const [answer, setAnswer] = useState("");
+  const latestAnswer = useRef("");
 
   /** Saves run one after another, so that the last answer is also the newest. */
   const saves = useRef<Promise<unknown>>(Promise.resolve());
@@ -122,8 +123,17 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   const changeEdits = (next: Edits) => {
     latestEdits.current = next;
     setEdits(next);
-    setUnsaved(Object.keys(next).length > 0);
+    reportUnsaved();
   };
+
+  const changeAnswer = (text: string) => {
+    latestAnswer.current = text;
+    setAnswer(text);
+    reportUnsaved();
+  };
+
+  const reportUnsaved = () =>
+    setUnsaved(Object.keys(latestEdits.current).length > 0 || latestAnswer.current.trim() !== "");
 
   const dropEdit = (name: FieldName) => {
     const { [name]: _dropped, ...rest } = latestEdits.current;
@@ -135,7 +145,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   useEffect(
     () =>
       watchProducts(async (changed) => {
-        if (changed !== id || deleting.current) return;
+        if ((changed !== null && changed !== id) || deleting.current) return;
         const started = ++version.current;
         try {
           const fresh = await readProduct(id);
@@ -205,6 +215,10 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     try {
       // The notes may have been left just now, and the prompt contains them.
       await saves.current;
+      if (latestEdits.current.notes?.error) {
+        setMessage({ kind: "err", text: "The prompt was not built, because your notes could not be saved." });
+        return;
+      }
       const built = await promptForProduct(id);
       setPromptText(built.prompt);
       setPanelOpen(true);
@@ -240,13 +254,20 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     }
     setBusy("apply");
     setMessage(null);
+    const before = latestEdits.current;
     try {
-      showSaved(await inOrder(() => applyClaudeDraft(id, answer)));
-      // The answer replaced every field but the notes.
-      const { notes } = latestEdits.current;
-      changeEdits(notes ? { notes } : {});
-      setPanelOpen(false);
-      setAnswer("");
+      await inOrder(async () => {
+        showSaved(await applyClaudeDraft(id, answer));
+        // The answer replaced every field but the notes. What was typed since then stays.
+        const kept = Object.entries(latestEdits.current).filter(
+          ([name, edit]) => name === "notes" || edit.text !== before[name as FieldName]?.text,
+        );
+        changeEdits(Object.fromEntries(kept));
+        if (latestAnswer.current === answer) {
+          changeAnswer("");
+          setPanelOpen(false);
+        }
+      });
       setMessage({ kind: "ok", text: "Applied." });
     } catch (error) {
       setMessage({ kind: "err", text: messageOf(error) });
@@ -360,7 +381,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
             className="code-area"
             placeholder={'Paste the JSON Claude answered with, for example:\n{\n  "title": "Levis 501 Jeans W32 L32 dunkelblau",\n  "brand": "Levis",\n  ...\n}'}
             value={answer}
-            onChange={setAnswer}
+            onChange={changeAnswer}
           />
           <div className="row ai-row">
             <button className="primary" onClick={applyAnswer} disabled={isBusy}>

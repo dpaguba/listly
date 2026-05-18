@@ -35,7 +35,8 @@ export function onPendingChange(listener: (count: number) => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Whether the open screen holds text that is not saved: being typed, or its save failed. */
+/** Whether the open screen holds input that would be lost: being typed, not sent yet, or its save
+ * failed. Set it inside the tracked save, so that it is right once `whenIdle` resolves. */
 export function setUnsaved(value: boolean): void {
   unsaved = value;
 }

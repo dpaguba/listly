@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createProduct, messageOf } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextArea } from "../components/Field";
-import { track } from "../pending";
+import { setUnsaved, track } from "../pending";
 
 const MAX_PHOTOS = 20;
 const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"];
@@ -39,6 +39,11 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
     [photos],
   );
 
+  useEffect(() => {
+    setUnsaved(photos.length > 0 || notes.trim() !== "");
+    return () => setUnsaved(false);
+  }, [photos, notes]);
+
   /** On the whole window: a file dropped beside the drop zone would replace the page. */
   useEffect(() => {
     const onDragOver = (event: DragEvent) => {
@@ -71,7 +76,13 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
     setBusy(true);
     setMessage(null);
     try {
-      onCreated((await track(createProduct(photos, notes))).id);
+      const { id } = await track(
+        createProduct(photos, notes).then((created) => {
+          setUnsaved(false);
+          return created;
+        }),
+      );
+      onCreated(id);
     } catch (error) {
       setMessage({ kind: "err", text: messageOf(error) });
       setBusy(false);
@@ -135,6 +146,7 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
         placeholder="For example: size L, bought in Berlin in 2022, small stain on the left sleeve, original"
         value={notes}
         onChange={setNotes}
+        readOnly={busy}
       />
 
       <Banner message={message} onDismiss={() => setMessage(null)} />
