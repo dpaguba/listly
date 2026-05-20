@@ -106,6 +106,14 @@ describe("the new product screen", () => {
     expect(sentNames()).toEqual(["a.jpg"]);
   });
 
+  it("takes no notes while it is uploading, since they would not be sent", async () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => {}));
+    open();
+    drop([photo("a.jpg")]);
+    await create();
+    expect(screen.getByLabelText(/notes for claude/i)).toHaveAttribute("readonly");
+  });
+
   it("refuses to create a product with no photos", async () => {
     open();
     await create();

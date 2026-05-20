@@ -1,10 +1,20 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
+const SETTINGS = { seller_postal_code: null, seller_city: null, stop_before_submit: false, direct_buy: false };
+const PRODUCT = { id: "p1", title: "Lamp", status: "draft", price_cents: null, claim: null, photos: [], listings: [] };
+
+const api = {
+  listProducts: vi.fn(async () => [PRODUCT]),
+  readProduct: vi.fn(async () => PRODUCT),
+  createProduct: vi.fn(),
+  promptForProduct: async () => ({ prompt: "Du bist", photo_count: 0 }),
+  readSettings: async () => ({ settings: SETTINGS, warning: null, damaged: false }),
+  writeSettings: vi.fn(),
+};
 vi.mock("./api", () => ({
-  listProducts: vi.fn().mockResolvedValue([]),
-  readProduct: vi.fn().mockResolvedValue(null),
+  ...api,
   watchProducts: () => () => {},
   messageOf: (error: unknown) => String(error),
 }));
@@ -65,6 +75,120 @@ describe("leaving a screen", () => {
     expect(guide()).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledTimes(2);
     confirm.mockRestore();
+  });
+});
+
+/** A request that is still running until the test lets it succeed or fail. */
+function pending<T>() {
+  let succeed!: (value: T) => void;
+  let fail!: (error: Error) => void;
+  const promise = new Promise<T>((resolve, reject) => {
+    succeed = resolve;
+    fail = reject;
+  });
+  return { promise, succeed, fail };
+}
+
+describe("input that is not saved", () => {
+  const click = async (name: string) => userEvent.click(await screen.findByRole("button", { name }));
+  const listShown = () => screen.queryByRole("heading", { name: "Products" }) !== null;
+  let confirm: MockInstance<typeof window.confirm>;
+
+  beforeEach(() => {
+    URL.createObjectURL = () => "blob:photo";
+    URL.revokeObjectURL = () => {};
+    confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  });
+  afterEach(() => confirm.mockRestore());
+
+  const choosePhoto = () =>
+    userEvent.upload(screen.getByLabelText("Choose photos"), new File(["x"], "a.jpg", { type: "image/jpeg" }));
+
+  it("stays on the settings when the save fails while leaving", async () => {
+    const save = pending<unknown>();
+    api.writeSettings.mockReturnValueOnce(save.promise);
+    render(<App />);
+    await click("Settings");
+    await userEvent.type(await screen.findByLabelText("City"), "Berlin");
+    await click("All products");
+    await act(async () => save.fail(new Error("disk full")));
+
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(screen.getByLabelText("City")).toHaveValue("Berlin");
+    expect(screen.getByRole("alert")).toHaveTextContent("disk full");
+  });
+
+  it("leaves the settings without a question when the save succeeds", async () => {
+    const save = pending<unknown>();
+    api.writeSettings.mockReturnValueOnce(save.promise);
+    render(<App />);
+    await click("Settings");
+    await userEvent.type(await screen.findByLabelText("City"), "Berlin");
+    await click("All products");
+    await act(async () =>
+      save.succeed({ settings: { ...SETTINGS, seller_city: "Berlin" }, warning: null, damaged: false }),
+    );
+    await waitFor(() => expect(listShown()).toBe(true));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("stays on a new product when creating it fails while leaving", async () => {
+    const creation = pending<unknown>();
+    api.createProduct.mockReturnValueOnce(creation.promise);
+    render(<App />);
+    await click("New product");
+    await choosePhoto();
+    await click("Create product");
+    await click("All products");
+    await act(async () => creation.fail(new Error("Could not reach Notion.")));
+
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(screen.getByAltText("a.jpg")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not reach Notion.");
+  });
+
+  it("does not ask after a product was created", async () => {
+    api.createProduct.mockResolvedValueOnce(PRODUCT);
+    render(<App />);
+    await click("New product");
+    await choosePhoto();
+    await click("Create product");
+    await screen.findByRole("heading", { name: "Lamp" });
+    expect(asksBeforeClosing()).toBe(false);
+    await click("All products");
+    expect(listShown()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks about photos and notes that were never sent", async () => {
+    render(<App />);
+    await click("New product");
+    expect(asksBeforeClosing()).toBe(false);
+    await userEvent.type(screen.getByLabelText(/notes for claude/i), "size L");
+    expect(asksBeforeClosing()).toBe(true);
+    await userEvent.clear(screen.getByLabelText(/notes for claude/i));
+    expect(asksBeforeClosing()).toBe(false);
+    await choosePhoto();
+    expect(asksBeforeClosing()).toBe(true);
+
+    await click("All products");
+    expect(listShown()).toBe(false);
+    confirm.mockReturnValueOnce(true);
+    await click("Cancel");
+    expect(listShown()).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(asksBeforeClosing()).toBe(false);
+  });
+
+  it("asks about a pasted answer that was not applied", async () => {
+    render(<App />);
+    await userEvent.click(await screen.findByText("Lamp"));
+    await click("Prepare for claude.ai");
+    await userEvent.type(await screen.findByLabelText(/json answer/i), "x");
+    expect(asksBeforeClosing()).toBe(true);
+    await click("Back");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText(/json answer/i)).toHaveValue("x");
   });
 });
 

@@ -76,10 +76,11 @@ describe("the API layer", () => {
 
 describe("watching for changes", () => {
   it("passes on the product that changed, until it is stopped", () => {
-    const sources: { url: string; onmessage?: (event: { data: string }) => void; close: () => void }[] = [];
+    const sources: { url: string; onopen?: () => void; onmessage?: (event: { data: string }) => void; close: () => void }[] = [];
     vi.stubGlobal(
       "EventSource",
       class {
+        onopen?: () => void;
         onmessage?: (event: { data: string }) => void;
         close = vi.fn();
         constructor(public url: string) {
@@ -92,6 +93,12 @@ describe("watching for changes", () => {
     expect(sources[0]!.url).toBe("/api/events");
     sources[0]!.onmessage!({ data: '{"productId":"p1"}' });
     expect(onChange).toHaveBeenCalledExactlyOnceWith("p1");
+    // Events sent while the connection was down are lost, so everything may have changed.
+    sources[0]!.onopen!();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    sources[0]!.onopen!();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(onChange).toHaveBeenCalledTimes(2);
     stop();
     expect(sources[0]!.close).toHaveBeenCalled();
   });

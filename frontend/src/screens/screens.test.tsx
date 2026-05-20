@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hasUnsaved } from "../pending";
 import type { Listing, Product, ProductPatch, Settings } from "../types";
 
-let productChanged: (productId: string) => void = () => {};
+let productChanged: (productId: string | null) => void = () => {};
 
 const api = {
   applyClaudeDraft: vi.fn(),
@@ -19,7 +19,7 @@ const api = {
   saveListing: vi.fn(),
   writeSettings: vi.fn(),
   photoUrl: (productId: string, photo: { key: string }) => `/photos/${productId}/${photo.key}`,
-  watchProducts: (listener: (productId: string) => void) => {
+  watchProducts: (listener: (productId: string | null) => void) => {
     productChanged = listener;
     return () => {};
   },
@@ -91,7 +91,6 @@ const withListing = (changes: Partial<Listing>) =>
 const SETTINGS: Settings = {
   seller_postal_code: null,
   seller_city: null,
-  default_currency: "EUR",
   stop_before_submit: false,
   direct_buy: false,
 };
@@ -116,8 +115,8 @@ beforeEach(() => {
         ),
       }),
   );
-  api.readSettings.mockResolvedValue({ settings: SETTINGS, warning: null });
-  api.writeSettings.mockImplementation(async (settings: Settings) => ({ settings, warning: null }));
+  api.readSettings.mockResolvedValue({ settings: SETTINGS, warning: null, damaged: false });
+  api.writeSettings.mockImplementation(async (settings: Settings) => ({ settings, warning: null, damaged: false }));
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
 });
@@ -130,7 +129,7 @@ function openProduct(shown: Product = stored) {
 }
 
 /** The server reports a change. */
-function changeElsewhere(id: string): void {
+function changeElsewhere(id: string | null): void {
   act(() => {
     productChanged(id);
   });
@@ -276,6 +275,51 @@ describe("the product screen", () => {
     expect(title).toHaveValue("Levis 501 bl");
   });
 
+  it("reads the product again after the connection was lost", async () => {
+    openProduct();
+    stored = { ...stored, brand: "Lee" };
+    changeElsewhere(null);
+    await waitFor(() => expect(screen.getByLabelText("Brand")).toHaveValue("Lee"));
+  });
+
+  it("keeps what was typed while Claude's answer was being applied", async () => {
+    api.promptForProduct.mockResolvedValue({ prompt: "Du bist…", photo_count: 2 });
+    let finish!: () => void;
+    api.applyClaudeDraft.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve((stored = { ...stored, title: "From Claude", brand: "Claude", size: "M" }));
+        }),
+    );
+    openProduct();
+    api.patchProduct.mockRejectedValue(new Error("offline"));
+    for (const label of ["Brand", "Size"]) {
+      await retype(label, "before");
+      await userEvent.tab();
+    }
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Brand.*Size/s));
+    await userEvent.click(screen.getByRole("button", { name: /rebuild the prompt/i }));
+    await userEvent.type(await screen.findByLabelText(/json answer/i), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Apply the answer" }));
+    await retype("Title", "Typed meanwhile");
+    await retype("Brand", "after");
+    await act(async () => finish());
+
+    expect(screen.getByLabelText("Title")).toHaveValue("Typed meanwhile");
+    expect(screen.getByLabelText("Brand")).toHaveValue("after");
+    expect(screen.getByLabelText("Size")).toHaveValue("M");
+    expect(hasUnsaved()).toBe(true);
+  });
+
+  it("does not build a prompt without the notes when these could not be saved", async () => {
+    openProduct();
+    api.patchProduct.mockRejectedValue(new Error("offline"));
+    await retype(/notes for claude/i, "small stain");
+    await userEvent.click(screen.getByRole("button", { name: /rebuild the prompt/i }));
+    expect(await screen.findByText(/prompt was not built/i)).toBeInTheDocument();
+    expect(api.promptForProduct).not.toHaveBeenCalled();
+  });
+
   it("ignores changes of other products", async () => {
     openProduct();
     changeElsewhere("p2");
@@ -419,7 +463,7 @@ describe("the product screen", () => {
 
 describe("the settings", () => {
   it("shows the warning about a damaged file until something is saved", async () => {
-    api.readSettings.mockResolvedValue({ settings: SETTINGS, warning: "The settings file is damaged" });
+    api.readSettings.mockResolvedValue({ settings: SETTINGS, warning: "The settings file is damaged", damaged: true });
     render(<SettingsScreen onBack={vi.fn()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("The settings file is damaged");
 
@@ -445,6 +489,29 @@ describe("the settings", () => {
     expect(api.writeSettings).toHaveBeenLastCalledWith({ ...SETTINGS, direct_buy: true, stop_before_submit: true });
   });
 
+  it("shows no warning on a first start and no currency", async () => {
+    render(<SettingsScreen onBack={vi.fn()} />);
+    await screen.findByLabelText("City");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/currency/i)).not.toBeInTheDocument();
+  });
+
+  it("saves an option that is switched back while the first save is running", async () => {
+    let finish!: () => void;
+    api.writeSettings.mockImplementationOnce(
+      (settings: Settings) =>
+        new Promise((resolve) => (finish = () => resolve({ settings, warning: null, damaged: false }))),
+    );
+    render(<SettingsScreen onBack={vi.fn()} />);
+    const direct = await screen.findByRole("checkbox", { name: "Offer Direkt kaufen" });
+    await userEvent.click(direct);
+    await userEvent.click(direct);
+    await act(async () => finish());
+    await waitFor(() => expect(api.writeSettings).toHaveBeenLastCalledWith(SETTINGS));
+    expect(direct).not.toBeChecked();
+    await waitFor(() => expect(hasUnsaved()).toBe(false));
+  });
+
   it("keeps the text after a failed save", async () => {
     api.writeSettings.mockRejectedValue(new Error("disk full"));
     render(<SettingsScreen onBack={vi.fn()} />);
@@ -453,12 +520,18 @@ describe("the settings", () => {
     await userEvent.tab();
     expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
     expect(city).toHaveValue("Berlin");
+    expect(hasUnsaved()).toBe(true);
+
+    await userEvent.clear(city);
+    await userEvent.tab();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(hasUnsaved()).toBe(false);
   });
 
   it("does not wipe a field typed in while another one is being saved", async () => {
     let finish!: () => void;
     api.writeSettings.mockImplementationOnce(
-      (settings: Settings) => new Promise((resolve) => (finish = () => resolve({ settings, warning: null }))),
+      (settings: Settings) => new Promise((resolve) => (finish = () => resolve({ settings, warning: null, damaged: false }))),
     );
     render(<SettingsScreen onBack={vi.fn()} />);
     await userEvent.type(await screen.findByLabelText(/postal code/i), "10115");
