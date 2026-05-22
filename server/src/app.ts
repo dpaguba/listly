@@ -6,6 +6,7 @@ import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { ProductEvents } from "./events.js";
+import { messageFor } from "./messages.js";
 import {
   ListingPatchSchema,
   ListingPlatformSchema,
@@ -261,12 +262,6 @@ function forPage(product: Product) {
 
 function fail(status: 400 | 403 | 404 | 409, message: string): HTTPException {
   return new HTTPException(status, { message });
-}
-
-export function messageFor(error: Error): string {
-  if (error.message === "fetch failed") return "Could not reach Notion. Check the internet connection.";
-  // Notion can quote a photo URL, and its query is a signature that gives access.
-  return error.message.replace(/(https?:\/\/[^\s"'`?]+)\?[^\s"'`]*/g, "$1");
 }
 
 function check<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {

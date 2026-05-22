@@ -1,0 +1,6 @@
+/** The text of an error as a person may see it. */
+export function messageFor(error: Error): string {
+  if (error.message === "fetch failed") return "Could not reach Notion. Check the internet connection.";
+  // Notion can quote a photo URL, and its query is a signature that gives access.
+  return error.message.replace(/(https?:\/\/[^\s"'`?]+)\?[^\s"'`]*/g, "$1");
+}
