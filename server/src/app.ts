@@ -263,7 +263,7 @@ function fail(status: 400 | 403 | 404 | 409, message: string): HTTPException {
   return new HTTPException(status, { message });
 }
 
-function messageFor(error: Error): string {
+export function messageFor(error: Error): string {
   if (error.message === "fetch failed") return "Could not reach Notion. Check the internet connection.";
   // Notion can quote a photo URL, and its query is a signature that gives access.
   return error.message.replace(/(https?:\/\/[^\s"'`?]+)\?[^\s"'`]*/g, "$1");

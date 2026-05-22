@@ -11,7 +11,8 @@
     "dev": "concurrently -k -n server,page \"npm run dev -w server\" \"npm run dev -w frontend\"",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "setup:notion": "npm run setup:notion -w server --"
+    "setup:notion": "npm run setup:notion -w server --",
+    "migrate": "npm run migrate -w server --"
   },
   "engines": {
     "node": ">=22.13"

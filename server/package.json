@@ -7,7 +7,8 @@
     "dev": "tsx watch src/index.ts --dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "setup:notion": "tsx src/notion/setup.ts"
+    "setup:notion": "tsx src/notion/setup.ts",
+    "migrate": "tsx scripts/migrate.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
