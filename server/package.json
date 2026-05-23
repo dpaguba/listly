@@ -16,13 +16,13 @@
     "heic-convert": "^2.1.0",
     "hono": "^5.0.5",
     "open": "^11.0.4",
+    "playwright": "^1.66.1",
     "sharp": "^0.35.6",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/heic-convert": "^2.1.1",
     "@types/node": "^22.20.8",
-    "playwright": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^5.7.0",
     "vitest": "^5.1.2"
