@@ -2,37 +2,43 @@
 import { serve } from "@hono/node-server";
 import open from "open";
 import { createApp } from "./app.js";
+import { createBrowser } from "./browser/context.js";
+import { createSessions } from "./browser/sessions.js";
 import { DIRS, loadConfig, SETTINGS_FILE } from "./config.js";
 import { createProductEvents } from "./events.js";
+import { messageFor } from "./messages.js";
 import { checkSchema } from "./notion/check-schema.js";
 import { RequestQueue } from "./notion/queue.js";
 import { createNotionApi, NotionStore } from "./notion/store.js";
+import { OneAtATime } from "./one-at-a-time.js";
 import { createPhotoCache } from "./photo-cache.js";
 import { normalizePhoto } from "./photos.js";
-import type { Publisher } from "./publish.js";
+import { createPublisher } from "./publish.js";
 import { createSettings } from "./settings.js";
 
 /** The port is also in frontend/vite.config.ts. */
 const DEV_ORIGINS = ["http://127.0.0.1:5183", "http://localhost:5183"];
 
-const noPublisher: Publisher = {
-  publish: () => Promise.reject(new Error("Publishing comes in a later step")),
-  isBusy: () => false,
-};
-
 async function main(dev: boolean): Promise<void> {
-  const { notionToken, dataSourceId, port } = loadConfig();
+  const { notionToken, dataSourceId, user, port } = loadConfig();
   const notion = { api: createNotionApi(notionToken), dataSourceId, queue: new RequestQueue() };
   await checkSchema(notion);
 
   const store = new NotionStore(notion);
+  const photoCache = createPhotoCache({ dir: DIRS.photoCache, store, fetch });
+  const settings = createSettings(SETTINGS_FILE);
+  const events = createProductEvents();
+  const browser = createBrowser({ profilesDir: DIRS.browserProfiles });
+  const work = new OneAtATime();
+  const publisher = createPublisher({ store, photoCache, settings, browser, events, user, work });
   const app = createApp({
     store,
-    photoCache: createPhotoCache({ dir: DIRS.photoCache, store, fetch }),
+    photoCache,
     normalizePhoto,
-    settings: createSettings(SETTINGS_FILE),
-    publisher: noPublisher,
-    events: createProductEvents(),
+    settings,
+    publisher,
+    sessions: createSessions({ browser, work, categoriesDir: DIRS.categories }),
+    events,
     openFolder: open,
     dirs: dev ? { ...DIRS, frontend: null } : DIRS,
     port,
@@ -41,6 +47,13 @@ async function main(dev: boolean): Promise<void> {
 
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, () => {
     console.log(`Listly is running: ${dev ? DEV_ORIGINS[0] : `http://127.0.0.1:${port}`}`);
+    // Only now: a second Listly by mistake stops at the port, before it touches the claims of the first.
+    publisher.recover().catch((error: Error) => {
+      console.error(
+        `Could not check for an interrupted publish: ${messageFor(error)}\n` +
+          "Such a product stays blocked until the next start, or until you release it on its page.",
+      );
+    });
   });
   server.on("error", (error: NodeJS.ErrnoException) => {
     console.error(
@@ -51,11 +64,12 @@ async function main(dev: boolean): Promise<void> {
     process.exitCode = 1;
   });
 
-  // The process ends by itself once a save that is still running has reached Notion.
+  // The process ends by itself once the browser is closed and every save has reached Notion.
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
       server.close();
       if ("closeAllConnections" in server) server.closeAllConnections();
+      publisher.stop().catch((error: Error) => console.error(messageFor(error)));
     });
   }
 }

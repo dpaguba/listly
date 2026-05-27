@@ -1,0 +1,42 @@
+// What a person says about a listing after having looked at the platform.
+import { isOffline, listingOf, RefusedError } from "./claim.js";
+import { PLATFORM_LABELS } from "./labels.js";
+import type { ListingPatch, ListingPlatform, Product, ProductPatch, ProductStore } from "./model.js";
+
+const NOT_LISTED: ListingPatch = { status: "pending", external_url: null, posted_at: null, error: null };
+
+/** Answers the question of a listing with the status "check". */
+export function resolveCheck(
+  store: ProductStore,
+  product: Product,
+  platform: ListingPlatform,
+  online: boolean,
+): Promise<Product> {
+  const { status, posted_at } = listingOf(product, platform);
+  if (status !== "check") throw new RefusedError(`There is nothing to check about ${PLATFORM_LABELS[platform]}`);
+  refuseClaimed(product, platform);
+  if (!online) return notListed(store, product, platform);
+  const fields: ProductPatch = isOffline(product) ? { status: "published" } : {};
+  const listing: ListingPatch = { status: "published", posted_at: posted_at ?? new Date().toISOString(), error: null };
+  return store.patchWithListings(product.id, fields, { [platform]: listing });
+}
+
+/** The person removed the listing from the platform, so it can be published again. */
+export function takenDown(store: ProductStore, product: Product, platform: ListingPlatform): Promise<Product> {
+  if (listingOf(product, platform).status !== "published") {
+    throw new RefusedError(`This product is not published on ${PLATFORM_LABELS[platform]}`);
+  }
+  refuseClaimed(product, platform);
+  return notListed(store, product, platform);
+}
+
+function notListed(store: ProductStore, product: Product, platform: ListingPlatform): Promise<Product> {
+  const other = product.listings.some((each) => each.platform !== platform && ["published", "check"].includes(each.status));
+  const fields: ProductPatch = product.status === "published" && !other ? { status: "ready" } : {};
+  return store.patchWithListings(product.id, fields, { [platform]: NOT_LISTED });
+}
+
+function refuseClaimed({ claim }: Product, platform: ListingPlatform): void {
+  if (claim && claim.platform !== null && claim.platform !== platform) return;
+  if (claim) throw new RefusedError(`This product is being published by ${claim.by ?? "somebody"}. Release it first.`);
+}

@@ -5,7 +5,10 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
+import type { Sessions } from "./browser/sessions.js";
+import { RefusedError } from "./claim.js";
 import type { ProductEvents } from "./events.js";
+import { resolveCheck, takenDown } from "./listing-status.js";
 import { messageFor } from "./messages.js";
 import {
   ListingPatchSchema,
@@ -13,6 +16,7 @@ import {
   MAX_PHOTOS,
   ProductPatchSchema,
   ProductStatusSchema,
+  type ListingPlatform,
   type Product,
   type ProductStore,
 } from "./model.js";
@@ -28,6 +32,7 @@ export interface AppDeps {
   normalizePhoto(input: Buffer, name: string): Promise<Buffer>;
   settings: SettingsStore;
   publisher: Publisher;
+  sessions: Sessions;
   events: ProductEvents;
   /** Shows a folder in the Finder or the Explorer. */
   openFolder(folder: string): Promise<unknown>;
@@ -42,10 +47,11 @@ export interface AppDeps {
 const ProductChangeSchema = ProductPatchSchema.extend({ status: z.enum(["draft", "ready", "archived"]).optional() }).strict();
 /** The rest of a listing is the result of publishing. */
 const ListingChangeSchema = ListingPatchSchema.omit({ status: true, external_url: true, posted_at: true }).strict();
+const ResolveSchema = z.object({ online: z.boolean() }).strict();
 const DraftRequestSchema = z.object({ json: z.string() });
 
 export function createApp(deps: AppDeps): Hono {
-  const { store, events } = deps;
+  const { store, events, publisher, sessions } = deps;
   const app = new Hono();
 
   /** Products as last read. The photo route uses them, so that a page full of photos does not
@@ -71,6 +77,12 @@ export function createApp(deps: AppDeps): Hono {
     throw fail(404, "This product no longer exists");
   }
 
+  /** The product as the page gets it: the signed photo URLs stay on the server. */
+  function forPage(product: Product) {
+    const photos = product.photos.map(({ key, name }) => ({ key, name }));
+    return { ...product, photos, publishing: publisher.progress(product.id) };
+  }
+
   function changed(product: Product): Product {
     events.emit(product.id);
     return remember(product);
@@ -91,7 +103,7 @@ export function createApp(deps: AppDeps): Hono {
 
   app.use(ownPageOnly(deps.port, deps.devOrigins ?? []));
   app.onError((error, c) => {
-    const status = error instanceof HTTPException ? error.status : 500;
+    const status = error instanceof HTTPException ? error.status : error instanceof RefusedError ? 409 : 500;
     return c.json({ error: messageFor(error) }, status);
   });
 
@@ -173,11 +185,45 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   app.patch("/api/products/:id/listings/:platform", async (c) => {
-    const platform = ListingPlatformSchema.safeParse(c.req.param("platform"));
-    if (!platform.success) throw fail(404, "There is no such platform");
+    const platform = platformOf(c);
     const patch = check(ListingChangeSchema, await readJson(c));
-    return c.json(forPage(changed(await store.patchListing(c.req.param("id"), platform.data, patch))));
+    return c.json(forPage(changed(await store.patchListing(c.req.param("id"), platform, patch))));
   });
+
+  app.post("/api/products/:id/publish/:platform", async (c) => {
+    // The result comes later, through the product and its events.
+    await publisher.publish(c.req.param("id"), platformOf(c));
+    return c.json({ started: true }, 202);
+  });
+
+  app.post("/api/products/:id/listings/:platform/resolve", async (c) => {
+    const platform = platformOf(c);
+    const { online } = check(ResolveSchema, await readJson(c));
+    const product = await read(c.req.param("id"));
+    return c.json(forPage(changed(await resolveCheck(store, product, platform, online))));
+  });
+
+  app.post("/api/products/:id/listings/:platform/taken-down", async (c) => {
+    const platform = platformOf(c);
+    const product = await read(c.req.param("id"));
+    return c.json(forPage(changed(await takenDown(store, product, platform))));
+  });
+
+  app.delete("/api/products/:id/claim", async (c) =>
+    c.json(forPage(changed(await publisher.release(c.req.param("id"))))),
+  );
+
+  app.post("/api/login/:platform/open", async (c) => {
+    await sessions.openSignIn(platformOf(c));
+    return c.body(null, 204);
+  });
+
+  app.post("/api/login/:platform/done", async (c) => {
+    await sessions.finishSignIn(platformOf(c));
+    return c.body(null, 204);
+  });
+
+  app.post("/api/categories/:platform", async (c) => c.json({ count: await sessions.refreshCategories(platformOf(c)) }));
 
   app.post("/api/products/:id/open-folder", async (c) => {
     const product = await read(c.req.param("id"));
@@ -255,13 +301,14 @@ function whyKept(product: Product): string | null {
   return null;
 }
 
-/** The product as the page gets it: the signed photo URLs stay on the server. */
-function forPage(product: Product) {
-  return { ...product, photos: product.photos.map(({ key, name }) => ({ key, name })) };
-}
-
 function fail(status: 400 | 403 | 404 | 409, message: string): HTTPException {
   return new HTTPException(status, { message });
+}
+
+function platformOf(c: Context): ListingPlatform {
+  const platform = ListingPlatformSchema.safeParse(c.req.param("platform"));
+  if (!platform.success) throw fail(404, "There is no such platform");
+  return platform.data;
 }
 
 function check<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
