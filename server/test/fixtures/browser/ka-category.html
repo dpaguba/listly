@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+<!-- Reduced from the real page of December 2026. The script stands in for the site's own. -->
+<head><title>Kategorie auswählen | kleinanzeigen.de</title></head>
+<body>
+<main id="main">
+  <h1 id="postad-step1-headline">Kategorie auswählen</h1>
+  <div id="postad-category-select-box"></div>
+  <form id="postad-step1-frm" action="/p-anzeige-aufgeben-schritt2.html" method="POST">
+    <div id="postad-step1-sbmt" hidden><button type="submit"><span>Weiter</span></button></div>
+    <input type="hidden" name="categoryId" value="">
+  </form>
+</main>
+<script>
+  const tree = [
+    ["161", "Elektronik"], ["161/168", "Weitere Elektronik"],
+    ["153", "Mode & Beauty"], ["153/159", "Damenschuhe"], ["153/159/sneaker_sportschuhe", "Sneaker & Sportschuhe"],
+    ["153/158", "Herrenschuhe"], ["153/158/sandalen", "Sandalen"],
+    ["153/158/sneaker_sportschuhe", "Sneaker & Sportschuhe"],
+    ["153/155", "Doppelt"], ["153/156", "Doppelt"],
+  ];
+  const under = (path) => tree.filter(([p]) => p.startsWith(path) && !p.slice(path.length).includes("/"));
+  const box = document.getElementById("postad-category-select-box");
+  function show(path) {
+    const parts = path ? path.split("/") : [];
+    box.textContent = "";
+    for (let level = 0; level <= parts.length; level++) {
+      const prefix = parts.slice(0, level).map((part) => part + "/").join("");
+      const list = document.createElement("ul");
+      list.className = "category-selection-list";
+      for (const [p, name] of under(prefix)) {
+        const parent = under(p + "/").length > 0;
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        link.id = "cat_" + p.split("/").pop();
+        link.className = "category-selection-list-item-link";
+        link.href = "#?path=" + p + "&isParent=" + (parent ? "true" : "undefined");
+        link.textContent = name;
+        link.onclick = () => show(p);
+        item.append(link);
+        list.append(item);
+      }
+      box.append(list);
+    }
+    document.getElementById("postad-step1-sbmt").hidden = !path || under(path + "/").length > 0;
+  }
+  show("");
+</script>
+</body>
+</html>

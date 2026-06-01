@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<!-- Reduced from the real form of May 2026, without any data of a person.
+     The script stands in for the site's own. Tests change it through the query: category. -->
+<head><title>Artikel verkaufen | Vinted</title></head>
+<body>
+<div data-testid="media-upload" id="photos">
+  <input data-testid="add-photos-input" accept="image/jpeg,image/png" multiple type="file" name="photos">
+  <div data-testid="media-upload-grid"></div>
+</div>
+<label for="title">Titel</label><input id="title" data-testid="title--input" type="text" value="" name="title">
+<label for="description">Beschreibe deinen Artikel</label><textarea name="description" id="description"></textarea>
+<div><label for="category">Kategorie</label><input data-testid="catalog-select-dropdown-input" id="category" readonly value="" name="category"></div>
+<div id="more" hidden>
+  <label for="brand">Marke</label><input id="brand" value="" name="brand">
+  <label for="size">Größe</label><input id="size" readonly value="" name="size">
+  <label for="condition">Zustand</label><input id="condition" readonly value="" name="condition">
+</div>
+<label for="price" data-testid="price-input">Preis<input id="price" data-testid="price-input--input" type="text" value="" name="price"></label>
+<button type="button" data-testid="upload-form-save-draft-button">Entwurf speichern</button>
+<button type="button" data-testid="upload-form-save-button">Hochladen</button>
+<script>
+  const query = new URLSearchParams(location.search);
+  const byId = (id) => document.getElementById(id);
+  window.clicks = 0;
+  if (query.has("category")) {
+    byId("category").value = query.get("category");
+    byId("more").hidden = false;
+    byId("size").value = "39";
+    byId("condition").value = "Neu";
+  }
+  document.querySelector("input[type=file]").onchange = (event) => {
+    [...event.target.files].forEach((_, i) => {
+      const wrapper = document.createElement("div");
+      wrapper.dataset.testid = "image-wrapper-" + i;
+      wrapper.innerHTML = '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">';
+      document.querySelector("[data-testid=media-upload-grid]").append(wrapper);
+    });
+  };
+  byId("price").onblur = (event) => {
+    if (event.target.value) event.target.value = event.target.value.replace(" €", "") + " €";
+  };
+  document.querySelector("[data-testid=upload-form-save-button]").onclick = () => {
+    window.clicks += 1;
+    if (!byId("category").value) {
+      const error = document.createElement("div");
+      error.className = "web_ui__Validation__validation web_ui__Validation__warning";
+      error.setAttribute("role", "alert");
+      error.textContent = "Wähle eine Unterkategorie";
+      byId("category").after(error);
+      return;
+    }
+    location.href = "/items/7200000042-nike-air-jordan-1?from=upload";
+  };
+</script>
+</body>
+</html>

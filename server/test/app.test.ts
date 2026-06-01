@@ -5,11 +5,14 @@ import { APIErrorCode } from "@notionhq/client";
 import sharp from "sharp";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
+import type { Sessions } from "../src/browser/sessions.js";
+import { RefusedError } from "../src/claim.js";
 import { createProductEvents } from "../src/events.js";
 import { ProductStatusSchema, type ListingStatus, type ProductStatus } from "../src/model.js";
 import { RequestQueue } from "../src/notion/queue.js";
 import { NotionStore } from "../src/notion/store.js";
 import { createPhotoCache } from "../src/photo-cache.js";
+import type { Publisher } from "../src/publish.js";
 import { createSettings } from "../src/settings.js";
 import { apiError, FakeNotion } from "./fake-notion.js";
 
@@ -31,6 +34,20 @@ let dir: string;
 let notion: FakeNotion;
 let store: NotionStore;
 let app: ReturnType<typeof createApp>;
+const publisher = {
+  publish: vi.fn<Publisher["publish"]>(async () => {}),
+  isBusy: () => false,
+  progress: vi.fn<Publisher["progress"]>(() => null),
+  release: vi.fn<Publisher["release"]>(),
+  recover: async () => {},
+  finished: async () => {},
+  stop: async () => {},
+};
+const sessions = {
+  openSignIn: vi.fn<Sessions["openSignIn"]>(async () => {}),
+  finishSignIn: vi.fn<Sessions["finishSignIn"]>(async () => {}),
+  refreshCategories: vi.fn<Sessions["refreshCategories"]>(async () => 12),
+};
 const openFolder = vi.fn(async (_folder: string) => {});
 const download = vi.fn(async (url: string) => new Response(new Uint8Array(notion.download(url)!)));
 
@@ -43,7 +60,8 @@ function startApp() {
       return input;
     },
     settings: createSettings(path.join(dir, "settings.json")),
-    publisher: { publish: async () => {}, isBusy: () => false },
+    publisher,
+    sessions,
     events: createProductEvents(),
     openFolder,
     dirs: { categories: path.join(dir, "categories"), photoFolders: path.join(dir, "folders"), frontend: path.join(dir, "dist") },
@@ -478,5 +496,135 @@ describe("events", () => {
       expect(await next()).toEqual({ productId: created.id });
     }
     await reader.cancel();
+  });
+});
+
+describe("publishing", () => {
+  it("answers 202 once the product is claimed", async () => {
+    const { id } = await newProduct();
+    expect((await call("POST", `/api/products/${id}/publish/vinted`)).status).toBe(202);
+    expect(publisher.publish).toHaveBeenCalledWith(id, "vinted");
+  });
+
+  it("answers 409 with the reason", async () => {
+    const { id } = await newProduct();
+    publisher.publish.mockRejectedValueOnce(new RefusedError("Mia is publishing it"));
+    const response = await call("POST", `/api/products/${id}/publish/kleinanzeigen`);
+    expect(response.status).toBe(409);
+    expect(await errorOf(response)).toBe("Mia is publishing it");
+  });
+
+  it("knows no other platform", async () => {
+    const { id } = await newProduct();
+    for (const url of [`/api/products/${id}/publish/ebay`, `/api/products/${id}/listings/ebay/taken-down`, "/api/login/ebay/open"]) {
+      expect((await call("POST", url)).status).toBe(404);
+    }
+    expect(publisher.publish).not.toHaveBeenCalled();
+  });
+
+  it("sends what this computer is doing with the product", async () => {
+    const { id } = await newProduct();
+    const progress = { platform: "vinted", state: "waiting", text: "Your turn" } as const;
+    publisher.progress.mockReturnValueOnce(progress);
+    expect(await (await call("GET", `/api/products/${id}`)).json()).toMatchObject({ publishing: progress });
+    expect(await (await call("GET", `/api/products/${id}`)).json()).toMatchObject({ publishing: null });
+  });
+
+  it("releases a claim", async () => {
+    const product = await newProduct();
+    publisher.release.mockResolvedValueOnce(product);
+    const response = await call("DELETE", `/api/products/${product.id}/claim`);
+    expect(await response.json()).toMatchObject({ id: product.id });
+  });
+});
+
+describe("what a person says about a listing", () => {
+  const listed = async (kleinanzeigen: ListingStatus, vinted: ListingStatus, status: ProductStatus = "ready") => {
+    const { id } = await store.create({
+      notes: null,
+      photos: [],
+      fields: { title: "Lamp", status },
+      listings: {
+        kleinanzeigen: { status: kleinanzeigen, external_url: "https://x.test/1", error: "Look there", posted_at: "2026-12-24T10:00:00.000Z" },
+        vinted: { status: vinted },
+      },
+    });
+    return id;
+  };
+  const say = (id: string, what: string, json?: unknown) => call("POST", `/api/products/${id}/listings/kleinanzeigen/${what}`, { json });
+  const now = async (id: string) => {
+    const product = (await store.get(id))!;
+    return [product.status, ...product.listings.map((listing) => listing.status)];
+  };
+
+  it("it is online", async () => {
+    const id = await listed("check", "pending");
+    expect((await say(id, "resolve", { online: true })).status).toBe(200);
+    expect(await now(id)).toEqual(["published", "published", "pending"]);
+    expect((await store.get(id))!.listings[0]!.error).toBeNull();
+  });
+
+  it("it is not online", async () => {
+    const id = await listed("check", "pending");
+    await say(id, "resolve", { online: false });
+    expect(await now(id)).toEqual(["ready", "pending", "pending"]);
+    expect((await store.get(id))!.listings[0]).toMatchObject({ error: null, external_url: null, posted_at: null });
+  });
+
+  it.each<[ListingStatus, ProductStatus]>([
+    ["pending", "ready"],
+    ["failed", "ready"],
+    ["published", "published"],
+    ["check", "published"],
+  ])("it was taken down, while the other listing is %s", async (other, status) => {
+    const id = await listed("published", other, "published");
+    expect((await say(id, "taken-down")).status).toBe(200);
+    expect(await now(id)).toEqual([status, "pending", other]);
+    expect((await store.get(id))!.listings[0]).toMatchObject({ external_url: null, posted_at: null });
+  });
+
+  it("never changes a sold product", async () => {
+    const id = await listed("published", "pending", "sold");
+    await say(id, "taken-down");
+    expect((await store.get(id))!.status).toBe("sold");
+    const other = await listed("check", "pending", "sold");
+    await say(other, "resolve", { online: true });
+    expect((await store.get(other))!.status).toBe("sold");
+  });
+
+  it.each<[string, ListingStatus, unknown, number]>([
+    ["resolve", "pending", { online: true }, 409],
+    ["resolve", "published", { online: false }, 409],
+    ["resolve", "check", { online: "yes" }, 400],
+    ["taken-down", "check", undefined, 409],
+    ["taken-down", "pending", undefined, 409],
+  ])("%s is refused for a listing that is %s with %j", async (what, status, json, code) => {
+    const id = await listed(status, "pending");
+    expect((await say(id, what, json)).status).toBe(code);
+    expect(await now(id)).toEqual(["ready", status, "pending"]);
+  });
+
+  it("is refused while the listing is being published", async () => {
+    const id = await listed("check", "pending");
+    await store.setClaim(id, { by: "Mia", since: "2026-12-24T10:00:00.000Z", platform: "kleinanzeigen" });
+    expect((await say(id, "resolve", { online: false })).status).toBe(409);
+  });
+});
+
+describe("the platforms", () => {
+  it("opens and ends the sign-in", async () => {
+    expect((await call("POST", "/api/login/vinted/open")).status).toBe(204);
+    expect(sessions.openSignIn).toHaveBeenCalledWith("vinted");
+    expect((await call("POST", "/api/login/vinted/done")).status).toBe(204);
+    expect(sessions.finishSignIn).toHaveBeenCalledWith("vinted");
+  });
+
+  it("is refused while something else is going on", async () => {
+    sessions.openSignIn.mockRejectedValueOnce(new RefusedError("Listly is still publishing a product."));
+    expect((await call("POST", "/api/login/vinted/open")).status).toBe(409);
+  });
+
+  it("refreshes the categories", async () => {
+    expect(await (await call("POST", "/api/categories/kleinanzeigen")).json()).toEqual({ count: 12 });
   });
 });

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="de">
+<!-- Reduced from the real form of August and December 2026, without any data of a person.
+     The script stands in for the site's own. Tests change it through the query:
+     late (handlers attached late), nobuynow, stuckbuynow, otherbuynow, radiobuynow, shorttitle, paid, unbranded. -->
+<head><title>Anzeige aufgeben | kleinanzeigen.de</title></head>
+<body>
+<main id="main">
+<h1>Anzeige aufgeben</h1>
+<form>
+  <fieldset><legend>Anzeigendetails</legend>
+    <label for="ad-title">Titel</label>
+    <input id="ad-title" maxlength="65" name="title" value="">
+    <span id="ad-category-path">Mode &amp; Beauty &gt; Herrenschuhe</span>
+  </fieldset>
+  <fieldset><legend>Eigenschaften und Versand</legend>
+    <div><label for="schuhe_herren.art">Art<span aria-hidden="true">*</span> <span class="sr-only">Erforderlich</span></label>
+      <div><input type="hidden" name="attributeMap[schuhe_herren.art]" value="sneaker">
+        <button id="schuhe_herren.art" type="button" role="combobox" aria-expanded="false" data-options="Sneaker|Sandalen">Sneaker</button></div></div>
+    <div><label for="schuhe_herren.brand">Marke<span aria-hidden="true">*</span> <span class="sr-only">Erforderlich</span></label>
+      <div><input type="hidden" name="attributeMap[schuhe_herren.brand]" value="">
+        <input id="schuhe_herren.brand" role="combobox" aria-haspopup="listbox" aria-expanded="false" value="" data-options="Nike|Nike SB|Levi's|Sonstige"></div></div>
+    <div><label for="schuhe_herren.size">Größe<span aria-hidden="true">*</span> <span class="sr-only">Erforderlich</span></label>
+      <div><input type="hidden" name="attributeMap[schuhe_herren.size]" value="">
+        <button id="schuhe_herren.size" type="button" role="combobox" aria-expanded="false" data-options="&lt; 38|38|39|39.5|40|&gt; 50">Bitte wählen</button></div></div>
+    <div><label for="schuhe_herren.color">Farbe (optional)</label>
+      <div><input type="hidden" name="attributeMap[schuhe_herren.color]" value="">
+        <button id="schuhe_herren.color" type="button" role="combobox" aria-expanded="false" data-options="Blau|Rot|Schwarz">Bitte wählen</button></div></div>
+    <div><label for="schuhe_herren.condition">Zustand<span aria-hidden="true">*</span> <span class="sr-only">Erforderlich</span></label>
+      <div><button id="condition" aria-haspopup="dialog" type="button">Zustand auswählen</button>
+        <dialog id="condition-dialog" aria-labelledby="modal-conditions-title">
+          <h2 id="modal-conditions-title">Zustand</h2>
+          <fieldset role="radiogroup" aria-labelledby="modal-conditions-title">
+            <input id=":r0:-control" type="radio" name="c" value="new_with_tag"><label for=":r0:-control">Neu mit Etikett</label>
+            <input id=":r1:-control" type="radio" name="c" value="new"><label for=":r1:-control">Neu</label>
+            <input id=":r2:-control" type="radio" name="c" value="like_new"><label for=":r2:-control">Sehr Gut</label>
+            <input id=":r3:-control" type="radio" name="c" value="ok"><label for=":r3:-control">Gut</label>
+            <input id=":r4:-control" type="radio" name="c" value="alright"><label for=":r4:-control">In Ordnung</label>
+          </fieldset>
+          <button type="button" id="condition-cancel">Abbrechen</button>
+          <button type="button" id="condition-confirm">Bestätigen</button>
+        </dialog>
+        <input type="hidden" name="attributeMap[schuhe_herren.condition]" value=""></div></div>
+    <label for="ad-description">Beschreibung</label>
+    <textarea id="ad-description" maxlength="4000" name="description"></textarea>
+    <fieldset id="ad-shipping-enabled" role="radiogroup">
+      <label for="ad-shipping-enabled-yes"><input id="ad-shipping-enabled-yes" type="radio" name="attributeMap[schuhe_herren.versand]" value="ja">Versand möglich</label>
+      <label for="ad-shipping-enabled-no"><input id="ad-shipping-enabled-no" type="radio" name="attributeMap[schuhe_herren.versand]" value="nein">Nur Abholung</label>
+    </fieldset>
+    <div><label for="ad-price-amount">Preis</label>
+      <input id="ad-price-amount" maxlength="8" name="priceAmount" value=""> ,00 EUR
+      <input type="hidden" name="priceType" value="FIXED">
+      <button id="ad-price-type" type="button" role="combobox" aria-expanded="false" data-options="Festpreis|VB|Zu verschenken"><span id="ad-price-type-selected-option">Festpreis</span></button></div>
+    <div id="buy-now"><label for="ad-buy-now-condensed"><input id="ad-buy-now-condensed" type="checkbox" checked>“Direkt kaufen” aktivieren</label>
+      <input type="hidden" name="buyNow" value="true"></div>
+    <div><button type="button">Bilder hinzufügen</button>
+      <input type="file" accept="image/jpeg,image/gif,image/png,.heic" multiple hidden><div id="images"></div></div>
+  </fieldset>
+  <fieldset><legend>Ort</legend>
+    <label for="ad-zip-code">PLZ</label><input id="ad-zip-code" maxlength="5" name="zipCode" value="">
+  </fieldset>
+  <fieldset><legend>Mehr Sichtbarkeit</legend>
+    <input id="highlight" name="articles" type="checkbox" value="0:208"><label for="highlight">Highlight</label>
+  </fieldset>
+  <button type="button">Vorschau</button>
+  <button type="button">Entwurf speichern</button>
+  <button type="button" id="send"><span>Anzeige aufgeben</span></button>
+</form>
+</main>
+<script>
+  const query = new URLSearchParams(location.search);
+  const byId = (id) => document.getElementById(id);
+  const hiddenOf = (control) => control.parentElement.querySelector("input[type=hidden]");
+  window.clicks = 0;
+
+  function closeOptions() {
+    for (const list of document.querySelectorAll("[role=listbox]")) list.remove();
+  }
+  function openOptions(control, filter = "") {
+    closeOptions();
+    const list = document.createElement("ul");
+    list.setAttribute("role", "listbox");
+    for (const text of control.dataset.options.split("|").filter((o) => o.toLowerCase().includes(filter.toLowerCase()))) {
+      const option = document.createElement("li");
+      option.setAttribute("role", "option");
+      option.textContent = text;
+      option.onclick = () => {
+        hiddenOf(control).value = text.toLowerCase();
+        if (control.tagName === "INPUT") control.value = text;
+        else (control.querySelector("span") ?? control).textContent = text;
+        if (control.id === "ad-price-type") byId("ad-price-amount").disabled = text === "Zu verschenken";
+        closeOptions();
+      };
+      list.append(option);
+    }
+    document.body.append(list);
+  }
+
+  function start() {
+    document.querySelector("input[type=file]").onchange = async (event) => {
+      for (const file of event.target.files) {
+        await fetch("/p-bild-hochladen.html", { method: "POST", body: file });
+        const image = document.createElement("img");
+        image.alt = "Bild zur Anzeige";
+        image.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+        byId("images").append(image);
+      }
+    };
+    for (const control of document.querySelectorAll("button[role=combobox]")) control.onclick = () => openOptions(control);
+    byId("schuhe_herren.brand").oninput = (event) => openOptions(event.target, event.target.value);
+    byId("condition").onclick = () => byId("condition-dialog").showModal();
+    byId("condition-cancel").onclick = () => byId("condition-dialog").close();
+    byId("condition-confirm").onclick = () => {
+      hiddenOf(byId("condition")).value = document.querySelector("[name=c]:checked")?.value ?? "";
+      byId("condition-dialog").close();
+    };
+    byId("send").onclick = async () => {
+      window.clicks += 1;
+      for (const error of document.querySelectorAll(".text-critical")) error.remove();
+      const empty = [...document.querySelectorAll("input[name^=attributeMap][type=hidden]")].filter((input) => {
+        const id = input.name.slice("attributeMap[".length, -1);
+        return !input.value && !document.querySelector(`label[for="${id}"]`).textContent.includes("(optional)");
+      });
+      for (const input of empty) {
+        const error = document.createElement("div");
+        error.id = "attribute-error";
+        error.className = "mt-xxsmall text-bodySmall text-critical";
+        error.textContent = "Bitte gib einen Wert ein.";
+        input.after(error);
+      }
+      if (empty.length > 0) return;
+      await fetch("/_actions/postListingWeb.submitListing/", { method: "POST" });
+      location.href = "/p-anzeige-aufgeben-bestaetigung.html?adId=3100000042&uuid=0";
+    };
+  }
+
+  byId("ad-buy-now-condensed").onchange = (event) => {
+    document.querySelector("input[name=buyNow]").value = String(event.target.checked);
+  };
+  if (query.has("nobuynow")) byId("buy-now").remove();
+  if (query.has("stuckbuynow")) byId("ad-buy-now-condensed").onclick = (event) => event.preventDefault();
+  if (query.has("otherbuynow")) byId("ad-buy-now-condensed").id = "ad-buy-now-new";
+  // The form of August had these instead.
+  if (query.has("radiobuynow")) {
+    byId("buy-now").innerHTML = `<fieldset id="ad-buy-now" role="radiogroup">
+      <label for="ad-buy-now-true"><input id="ad-buy-now-true" type="radio" name="buyNow" value="true" checked>Ja, ich möchte die Vorteile von “Direkt kaufen”</label>
+      <label for="ad-buy-now-false"><input id="ad-buy-now-false" type="radio" name="buyNow" value="false">Nein, “Direkt kaufen” nicht nutzen</label>
+    </fieldset>`;
+  }
+  if (query.has("shorttitle")) byId("ad-title").maxLength = 10;
+  if (query.has("paid")) byId("highlight").checked = true;
+  if (query.has("unbranded")) byId("schuhe_herren.brand").dataset.options = "Adidas";
+  setTimeout(start, query.has("late") ? 700 : 0);
+</script>
+</body>
+</html>
