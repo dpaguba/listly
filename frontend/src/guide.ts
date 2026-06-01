@@ -44,8 +44,8 @@ export const GUIDE: GuideStep[] = [
     illustration: "signin",
     title: "Sign in once per platform",
     body: [
-      "Listly will post through a browser on your own computer. You sign in to Kleinanzeigen and Vinted there by hand once: password, two-factor, captcha, whatever they ask.",
-      "Publishing comes in a later step, so the sign-in buttons in Settings are still switched off.",
+      "Listly posts through a Chrome window of its own on your computer. In Settings, press Open the sign-in page and sign in there by hand: password, two-factor, captcha, whatever they ask. Then press Done.",
+      "The session stays on this computer, so each of you does this once, even with a shared account.",
     ],
   },
   {
@@ -53,7 +53,7 @@ export const GUIDE: GuideStep[] = [
     illustration: "publish",
     title: "Publish, your way",
     body: [
-      "Publishing comes in a later step, and its buttons are switched off until then. For now, copy the title and the description into the form on the platform yourself.",
+      "Press Publish. Listly opens the form, fills it in, checks it and submits it. If you switch on Stop before submitting in Settings, you look at the form and press the last button yourself.",
       "Leave two to five minutes between posts. Publishing in bulk is the surest way to get the account banned.",
     ],
   },
@@ -85,6 +85,27 @@ export const GUIDE_NOTES: GuideNote[] = [
     body: [
       "Listly needs the internet to reach Notion. If a save fails, your text stays in the field and the reason is shown. Click into the field and out again to retry.",
       "The columns of the Notion database must keep their names and types. If one was changed, the message names it.",
+    ],
+  },
+  {
+    title: "While Listly fills in the form",
+    body: [
+      "Leave its browser window alone unless Listly asks you for something, for example to choose the category. One product at a time is published on each computer.",
+      "Kleinanzeigen takes whole euros only. If a required field is not on its list, Listly submits nothing and names the field. On Vinted you choose the category, size and condition yourself, so switch on Stop before submitting for it.",
+    ],
+  },
+  {
+    title: "Never online twice",
+    body: [
+      "While one of you publishes a product, the other cannot. If the mark stays behind, Release removes it. Ask the other person before you use it.",
+      "Failed means that nothing was submitted, so you can try again. Check by hand means that Listly cannot be sure: look on the platform and answer whether the listing is there.",
+      "Listly does not notice when a listing is removed on the platform. Press Taken down, then you can publish the product again.",
+    ],
+  },
+  {
+    title: "Categories",
+    body: [
+      "Refresh categories in Settings reads the category list of a platform. The prompt then contains it, and Claude picks a category that exists.",
     ],
   },
   {

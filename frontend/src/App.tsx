@@ -4,7 +4,7 @@ import { messageOf, readProduct } from "./api";
 import { Banner, type BannerMessage } from "./components/Banner";
 import { Onboarding } from "./components/Onboarding";
 import { forgetOnboarding, onboardingDone } from "./onboarding";
-import { hasUnsaved, pendingSaves, whenIdle } from "./pending";
+import { hasUnsaved, leaveQuestion, pendingSaves, whenIdle } from "./pending";
 import { GuideScreen } from "./screens/Guide";
 import { List } from "./screens/List";
 import { NewProduct } from "./screens/New";
@@ -40,7 +40,7 @@ export function App() {
       await whenIdle();
       setMessage(null);
     }
-    if (hasUnsaved() && !window.confirm("Something on this page is not saved. Leave anyway?")) return;
+    if (hasUnsaved() && !window.confirm(leaveQuestion())) return;
     setView(next);
   };
 

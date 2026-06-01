@@ -87,6 +87,36 @@ export function saveListing(id: string, platform: ListingPlatform, patch: Listin
   return request("PATCH", `/products/${id}/listings/${platform}`, patch);
 }
 
+/** Resolves once the product is claimed. How it goes on is in the product itself. */
+export function publishProduct(id: string, platform: ListingPlatform): Promise<unknown> {
+  return request("POST", `/products/${id}/publish/${platform}`);
+}
+
+/** Answers the question whether a listing that may be online really is. */
+export function confirmListing(id: string, platform: ListingPlatform, online: boolean): Promise<Product> {
+  return request("POST", `/products/${id}/listings/${platform}/resolve`, { online });
+}
+
+export function markTakenDown(id: string, platform: ListingPlatform): Promise<Product> {
+  return request("POST", `/products/${id}/listings/${platform}/taken-down`);
+}
+
+export function releaseClaim(id: string): Promise<Product> {
+  return request("DELETE", `/products/${id}/claim`);
+}
+
+export function openSignIn(platform: ListingPlatform): Promise<void> {
+  return request("POST", `/login/${platform}/open`);
+}
+
+export function finishSignIn(platform: ListingPlatform): Promise<void> {
+  return request("POST", `/login/${platform}/done`);
+}
+
+export function refreshCategories(platform: ListingPlatform): Promise<{ count: number }> {
+  return request("POST", `/categories/${platform}`);
+}
+
 export function openPhotoFolder(id: string): Promise<{ folder: string }> {
   return request("POST", `/products/${id}/open-folder`);
 }

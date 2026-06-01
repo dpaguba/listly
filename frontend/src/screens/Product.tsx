@@ -2,12 +2,17 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   applyClaudeDraft,
+  confirmListing,
+  markTakenDown,
   messageOf,
   openPhotoFolder,
   patchProduct,
   photoUrl,
   promptForProduct,
+  publishProduct,
   readProduct,
+  readSettings,
+  releaseClaim,
   removeProduct,
   saveListing,
   watchProducts,
@@ -35,7 +40,7 @@ const CONDITION_OPTIONS = (Object.keys(CONDITION_LABELS) as Condition[]).map((va
   label: CONDITION_LABELS[value],
 }));
 
-type Busy = "prompt" | "apply" | "delete" | null;
+type Busy = "prompt" | "apply" | "delete" | "listing" | null;
 
 interface Field {
   label: string;
@@ -107,6 +112,8 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   const [busy, setBusy] = useState<Busy>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const [stopBeforeSubmit, setStopBeforeSubmit] = useState<boolean | null>(null);
 
   const [panelOpen, setPanelOpen] = useState(false);
   const [promptText, setPromptText] = useState("");
@@ -132,8 +139,15 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     reportUnsaved();
   };
 
-  const reportUnsaved = () =>
-    setUnsaved(Object.keys(latestEdits.current).length > 0 || latestAnswer.current.trim() !== "");
+  const reportUnsaved = () => {
+    const hasEdits = Object.keys(latestEdits.current).length > 0;
+    const hasAnswer = latestAnswer.current.trim() !== "";
+    if (!hasAnswer) setUnsaved(hasEdits);
+    else {
+      const more = hasEdits ? ", and other changes on this page are not saved" : "";
+      setUnsaved(true, `Claude's answer was pasted but not applied${more}. Leave anyway?`);
+    }
+  };
 
   const dropEdit = (name: FieldName) => {
     const { [name]: _dropped, ...rest } = latestEdits.current;
@@ -141,6 +155,14 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   };
 
   useEffect(() => () => setUnsaved(false), []);
+
+  useEffect(() => {
+    // Without the settings only the hint is missing. The server has the last word when publishing.
+    readSettings().then(
+      ({ settings }) => setStopBeforeSubmit(settings.stop_before_submit),
+      () => {},
+    );
+  }, []);
 
   useEffect(
     () =>
@@ -278,6 +300,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
 
   const remove = async () => {
     setBusy("delete");
+    await saves.current;
     deleting.current = true;
     try {
       await removeProduct(id);
@@ -290,7 +313,37 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     }
   };
 
+  /** Anything that changes a listing and answers with the product. */
+  const changeListing = async (change: () => Promise<Product | null>) => {
+    setBusy("listing");
+    setMessage(null);
+    try {
+      const changed = await inOrder(change);
+      if (changed) showSaved(changed);
+    } catch (error) {
+      setMessage({ kind: "err", text: messageOf(error) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const publish = (platform: ListingPlatform) =>
+    changeListing(async () => {
+      if (Object.keys(latestEdits.current).length > 0) {
+        throw new Error("The product was not published, because a change on this page is not saved.");
+      }
+      await publishProduct(id, platform);
+      return readProduct(id);
+    });
+
+  const release = () => {
+    setConfirmRelease(false);
+    return changeListing(() => releaseClaim(id));
+  };
+
   const isBusy = busy !== null;
+  /** This computer is at it. Closing the browser tab is the way to end that. */
+  const publishingHere = product.publishing !== null && product.publishing.state !== "error";
 
   return (
     <>
@@ -301,7 +354,25 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
         <button onClick={onBack}>Back</button>
       </div>
 
-      {product.claim && <p className="muted">{describeClaim(product.claim)}</p>}
+      {product.claim && (
+        <div className="row">
+          <p className="muted">{describeClaim(product.claim)}</p>
+          <div className="spacer" />
+          {!publishingHere && !confirmRelease && (
+            <button onClick={() => setConfirmRelease(true)} disabled={isBusy}>
+              Release
+            </button>
+          )}
+        </div>
+      )}
+      {product.claim && !publishingHere && confirmRelease && (
+        <ConfirmDialog
+          message={`${product.claim.by ?? "Somebody"} may still be publishing this product. If you release it now, it can end up online twice. Ask first. Listly will then want to know whether the listing is there.`}
+          confirmLabel="Yes, release it"
+          onConfirm={release}
+          onCancel={() => setConfirmRelease(false)}
+        />
+      )}
 
       <div className="gallery editor-gallery">
         {product.photos.map((photo) => (
@@ -418,6 +489,13 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
           key={platform}
           platform={platform}
           listing={product.listings.find((listing) => listing.platform === platform)}
+          progress={product.publishing?.platform === platform ? product.publishing : null}
+          canPublish={product.status !== "sold"}
+          disabled={isBusy || product.claim !== null}
+          stopBeforeSubmit={stopBeforeSubmit}
+          onPublish={() => publish(platform)}
+          onConfirm={(online) => changeListing(() => confirmListing(id, platform, online))}
+          onTakenDown={() => changeListing(() => markTakenDown(id, platform))}
         />
       ))}
     </>

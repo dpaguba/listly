@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import { messageOf, readSettings, writeSettings } from "../api";
+import { finishSignIn, messageOf, openSignIn, readSettings, refreshCategories, writeSettings } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextField } from "../components/Field";
 import { pendingSaves, setUnsaved, track } from "../pending";
 import { applyTheme, currentTheme, type Theme } from "../theme";
-import { PLATFORM_LABELS, PUBLISHING_HINT, type ListingPlatform, type Settings } from "../types";
+import { PLATFORM_LABELS, type ListingPlatform, type Settings } from "../types";
 
 const PLATFORMS: ListingPlatform[] = ["kleinanzeigen", "vinted"];
 const THEMES: { value: Theme; label: string }[] = [
@@ -22,6 +22,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const saves = useRef<Promise<unknown>>(Promise.resolve());
   const [warning, setWarning] = useState<string | null>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
+  /** What is being done with a platform, one thing at a time as on the server. */
+  const [atWork, setAtWork] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => currentTheme());
 
   const show = (next: Settings) => {
@@ -63,6 +65,36 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
     saves.current = done;
     await track(done);
   };
+
+  const withPlatform = async (work: () => Promise<string>) => {
+    setAtWork(true);
+    setMessage(null);
+    try {
+      setMessage({ kind: "ok", text: await work() });
+    } catch (error) {
+      setMessage({ kind: "err", text: messageOf(error) });
+    } finally {
+      setAtWork(false);
+    }
+  };
+
+  const signIn = (platform: ListingPlatform) =>
+    withPlatform(async () => {
+      await openSignIn(platform);
+      return `Sign in to ${PLATFORM_LABELS[platform]} in the browser window, then press Done here.`;
+    });
+
+  const signedIn = (platform: ListingPlatform) =>
+    withPlatform(async () => {
+      await finishSignIn(platform);
+      return `The ${PLATFORM_LABELS[platform]} session is saved on this computer.`;
+    });
+
+  const refresh = (platform: ListingPlatform) =>
+    withPlatform(async () => {
+      const { count } = await refreshCategories(platform);
+      return `Saved ${count} categories of ${PLATFORM_LABELS[platform]}. New prompts contain them.`;
+    });
 
   if (!settings) {
     return (
@@ -137,9 +169,9 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
 
       <h2>Platform sessions</h2>
       <p className="muted">
-        Listly will post through a browser on this computer. You sign in by hand once per platform,
-        password, two-factor and captcha included, and the session stays on this computer.{" "}
-        {PUBLISHING_HINT}.
+        Listly posts through a Chrome window of its own. You sign in by hand once per platform,
+        password, two-factor and captcha included, and the session stays on this computer. Refreshing
+        the categories takes about a minute, and a browser window is open meanwhile.
       </p>
 
       {PLATFORMS.map((platform) => (
@@ -147,9 +179,15 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <div className="row">
             <h3>{PLATFORM_LABELS[platform]}</h3>
             <div className="spacer" />
-            <button disabled>Open the sign-in page</button>
-            <button disabled>Done, save the session</button>
-            <button disabled>Refresh categories</button>
+            <button onClick={() => signIn(platform)} disabled={atWork}>
+              Open the sign-in page
+            </button>
+            <button onClick={() => signedIn(platform)} disabled={atWork}>
+              Done, save the session
+            </button>
+            <button onClick={() => refresh(platform)} disabled={atWork}>
+              Refresh categories
+            </button>
           </div>
         </div>
       ))}

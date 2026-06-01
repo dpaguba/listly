@@ -17,6 +17,14 @@ export interface Claim {
   platform: ListingPlatform | null;
 }
 
+/** What this computer is doing with a product, or why it could not save the result. */
+export interface Progress {
+  platform: ListingPlatform;
+  /** "waiting": the person has to do something in the browser window. */
+  state: "working" | "waiting" | "error";
+  text: string;
+}
+
 export interface Listing {
   id: string;
   product_id: string;
@@ -49,6 +57,7 @@ export interface Product {
   updated_at: string;
   sold_at: string | null;
   claim: Claim | null;
+  publishing: Progress | null;
   photos: Photo[];
   listings: Listing[];
 }
@@ -111,8 +120,6 @@ export const LISTING_STATUS_LABELS: Record<ListingStatus, string> = {
   failed: "failed",
   sold: "sold",
 };
-
-export const PUBLISHING_HINT = "Publishing comes in a later step";
 
 export const STATUS_FILTERS: { value: ProductStatus | ""; label: string }[] = [
   { value: "", label: "All" },

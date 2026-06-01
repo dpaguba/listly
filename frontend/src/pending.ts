@@ -2,7 +2,10 @@ let inFlight = 0;
 const listeners = new Set<(count: number) => void>();
 const idle = new Set<() => void>();
 
+const QUESTION = "Something on this page is not saved. Leave anyway?";
+
 let unsaved = false;
+let question = QUESTION;
 
 /**
  * Counts a save while it is in flight, so that closing the tab or leaving the
@@ -37,8 +40,14 @@ export function onPendingChange(listener: (count: number) => void): () => void {
 
 /** Whether the open screen holds input that would be lost: being typed, not sent yet, or its save
  * failed. Set it inside the tracked save, so that it is right once `whenIdle` resolves. */
-export function setUnsaved(value: boolean): void {
+export function setUnsaved(value: boolean, leaveQuestion = QUESTION): void {
   unsaved = value;
+  question = leaveQuestion;
+}
+
+/** What to ask before that input is dropped. */
+export function leaveQuestion(): string {
+  return question;
 }
 
 export function hasUnsaved(): boolean {
