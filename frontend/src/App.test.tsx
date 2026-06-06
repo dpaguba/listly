@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 const SETTINGS = { seller_postal_code: null, seller_city: null, stop_before_submit: false, direct_buy: false };
-const PRODUCT = { id: "p1", title: "Lamp", status: "draft", price_cents: null, claim: null, photos: [], listings: [] };
+const PRODUCT = { id: "p1", title: "Lamp", status: "draft", price_cents: null, claim: null, publishing: null, photos: [], listings: [] };
 
 const api = {
   listProducts: vi.fn(async () => [PRODUCT]),
@@ -187,7 +187,7 @@ describe("input that is not saved", () => {
     await userEvent.type(await screen.findByLabelText(/json answer/i), "x");
     expect(asksBeforeClosing()).toBe(true);
     await click("Back");
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/Claude's answer .*not applied/));
     expect(screen.getByLabelText(/json answer/i)).toHaveValue("x");
   });
 });

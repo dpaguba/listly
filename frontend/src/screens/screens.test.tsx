@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,13 @@ let productChanged: (productId: string | null) => void = () => {};
 
 const api = {
   applyClaudeDraft: vi.fn(),
+  confirmListing: vi.fn(),
+  finishSignIn: vi.fn(),
+  markTakenDown: vi.fn(),
+  openSignIn: vi.fn(),
+  publishProduct: vi.fn(),
+  refreshCategories: vi.fn(),
+  releaseClaim: vi.fn(),
   listProducts: vi.fn(),
   openPhotoFolder: vi.fn(),
   patchProduct: vi.fn(),
@@ -50,6 +57,7 @@ function product(overrides: Partial<Product> = {}): Product {
     updated_at: "",
     sold_at: null,
     claim: null,
+    publishing: null,
     photos: [],
     listings: [
       {
@@ -453,11 +461,143 @@ describe("the product screen", () => {
     expect(screen.getByText("Being published by somebody.")).toBeInTheDocument();
   });
 
+  it("waits for a save that is still running before it deletes", async () => {
+    let finish!: () => void;
+    api.patchProduct.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(stored))));
+    api.removeProduct.mockResolvedValue(undefined);
+    const { onGone } = openProduct();
+    await retype("Brand", "Nike");
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
+    expect(api.removeProduct).not.toHaveBeenCalled();
+    await act(async () => finish());
+    await waitFor(() => expect(onGone).toHaveBeenCalledOnce());
+  });
+
+  it("shows a save that failed after Claude's answer was applied", async () => {
+    api.promptForProduct.mockResolvedValue({ prompt: "Du bist…", photo_count: 2 });
+    let apply!: () => void;
+    api.applyClaudeDraft.mockReturnValueOnce(new Promise((resolve) => (apply = () => resolve({ ...stored, brand: "Levis" }))));
+    openProduct();
+    await userEvent.click(screen.getByRole("button", { name: /rebuild the prompt/i }));
+    await userEvent.type(await screen.findByLabelText(/json answer/i), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Apply the answer" }));
+
+    api.patchProduct.mockRejectedValueOnce(new Error("Could not reach Notion."));
+    const brand = await retype("Brand", "Nike");
+    await userEvent.tab();
+    await act(async () => apply());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: Brand. Could not reach Notion.");
+    expect(brand).toHaveValue("Nike");
+    expect(hasUnsaved()).toBe(true);
+  });
+
   it("says when the product was deleted elsewhere", async () => {
     openProduct();
     api.readProduct.mockResolvedValueOnce(null);
     changeElsewhere("p1");
     expect(await screen.findByRole("alert")).toHaveTextContent(/deleted/i);
+  });
+});
+
+describe("publishing", () => {
+  const block = (platform: string) =>
+    within(screen.getByRole("heading", { name: platform }).closest<HTMLElement>(".platform-block")!);
+  const press = (platform: string, name: string | RegExp) =>
+    userEvent.click(block(platform).getByRole("button", { name }));
+
+  it.each([
+    [false, /submits it/],
+    [true, /you check it and submit it/],
+  ])("says which way it goes when stopping is %s", async (stop_before_submit, hint) => {
+    api.readSettings.mockResolvedValue({ settings: { ...SETTINGS, stop_before_submit }, warning: null, damaged: false });
+    openProduct();
+    expect(await block("Vinted").findByText(hint)).toBeInTheDocument();
+    expect(block("Vinted").getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("starts on the platform that was chosen and shows what the server says", async () => {
+    api.publishProduct.mockImplementation(async () => {
+      stored = {
+        ...stored,
+        claim: { by: "Ben", since: null, platform: "vinted" },
+        publishing: { platform: "vinted", state: "waiting", text: "Submit it there." },
+      };
+    });
+    openProduct();
+    await press("Vinted", "Publish");
+    expect(api.publishProduct).toHaveBeenCalledWith("p1", "vinted");
+    expect(await block("Vinted").findByText("Submit it there.")).toBeInTheDocument();
+    expect(block("Kleinanzeigen").getByRole("button", { name: "Publish" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
+  });
+
+  it("shows why it was refused", async () => {
+    api.publishProduct.mockRejectedValue(new Error("Before publishing, this product needs: a price."));
+    openProduct();
+    await press("Kleinanzeigen", "Publish");
+    expect(await screen.findByRole("alert")).toHaveTextContent("a price");
+  });
+
+  it("waits for a save and does not publish when it failed", async () => {
+    let fail!: () => void;
+    api.patchProduct.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = () => reject(new Error("offline")))));
+    openProduct();
+    await retype("Brand", "Nike");
+    await press("Kleinanzeigen", "Publish");
+    await act(async () => fail());
+    expect(await screen.findByText(/not published/i)).toBeInTheDocument();
+    expect(api.publishProduct).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["It is online", true],
+    ["It is not online", false],
+  ])("asks about a listing that may be online: %s", async (answer, online) => {
+    api.confirmListing.mockImplementation(async () => (stored = product()));
+    openProduct(withListing({ status: "check", error: "Look there." }));
+    expect(block("Kleinanzeigen").queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
+    await press("Kleinanzeigen", answer);
+    expect(api.confirmListing).toHaveBeenCalledWith("p1", "kleinanzeigen", online);
+    expect(await block("Kleinanzeigen").findByRole("button", { name: "Publish" })).toBeEnabled();
+  });
+
+  it("takes the word of the person that a listing is gone, after asking", async () => {
+    api.markTakenDown.mockImplementation(async () => (stored = product()));
+    openProduct(withListing({ status: "published" }));
+    await press("Kleinanzeigen", "Taken down");
+    expect(api.markTakenDown).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, it is gone" }));
+    expect(api.markTakenDown).toHaveBeenCalledWith("p1", "kleinanzeigen");
+    expect(await block("Kleinanzeigen").findByRole("button", { name: "Publish" })).toBeInTheDocument();
+  });
+
+  it("releases a claim only after naming the person and the danger", async () => {
+    api.releaseClaim.mockImplementation(async () => (stored = withListing({ status: "check" })));
+    openProduct(product({ claim: { by: "Mia", since: null, platform: "kleinanzeigen" } }));
+    await userEvent.click(screen.getByRole("button", { name: "Release" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(/Mia may still be publishing/);
+    expect(api.releaseClaim).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, release it" }));
+    expect(api.releaseClaim).toHaveBeenCalledWith("p1");
+    expect(await screen.findByRole("button", { name: "It is online" })).toBeInTheDocument();
+  });
+
+  it("offers Release when this computer could not save the result", () => {
+    openProduct(
+      product({
+        claim: { by: "Ben", since: null, platform: "kleinanzeigen" },
+        publishing: { platform: "kleinanzeigen", state: "error", text: "This product is online, but that could not be saved." },
+      }),
+    );
+    expect(block("Kleinanzeigen").getByRole("alert")).toHaveTextContent("could not be saved");
+    expect(screen.getByRole("button", { name: "Release" })).toBeInTheDocument();
+  });
+
+  it("does not offer to publish a sold product", () => {
+    openProduct(product({ status: "sold" }));
+    expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
   });
 });
 
@@ -526,6 +666,78 @@ describe("the settings", () => {
     await userEvent.tab();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(hasUnsaved()).toBe(false);
+  });
+
+  it("keeps the later saves when one in the queue fails, and says so", async () => {
+    let fail!: () => void;
+    api.writeSettings.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = () => reject(new Error("disk full")))));
+    render(<SettingsScreen onBack={vi.fn()} />);
+    const direct = await screen.findByRole("checkbox", { name: "Offer Direkt kaufen" });
+    const stop = screen.getByRole("checkbox", { name: /stop before submitting/i });
+    await userEvent.click(direct);
+    await userEvent.click(stop);
+    await act(async () => fail());
+    // The second save carries the first change too, so nothing is lost.
+    await waitFor(() =>
+      expect(api.writeSettings).toHaveBeenLastCalledWith({ ...SETTINGS, direct_buy: true, stop_before_submit: true }),
+    );
+    expect(direct).toBeChecked();
+    expect(stop).toBeChecked();
+    await waitFor(() => expect(hasUnsaved()).toBe(false));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("stays unsaved when the last save in the queue fails", async () => {
+    let finish!: () => void;
+    api.writeSettings
+      .mockImplementationOnce(
+        (settings: Settings) =>
+          new Promise((resolve) => (finish = () => resolve({ settings, warning: null, damaged: false }))),
+      )
+      .mockRejectedValueOnce(new Error("disk full"));
+    render(<SettingsScreen onBack={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Offer Direkt kaufen" }));
+    const stop = screen.getByRole("checkbox", { name: /stop before submitting/i });
+    await userEvent.click(stop);
+    await act(async () => finish());
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(stop).toBeChecked();
+    expect(hasUnsaved()).toBe(true);
+  });
+
+  describe("platform sessions", () => {
+    const block = async (platform: string) =>
+      within((await screen.findByRole("heading", { name: platform })).closest<HTMLElement>(".platform-block")!);
+
+    it("opens the sign-in page and saves the session", async () => {
+      render(<SettingsScreen onBack={vi.fn()} />);
+      const vinted = await block("Vinted");
+      await userEvent.click(vinted.getByRole("button", { name: "Open the sign-in page" }));
+      expect(api.openSignIn).toHaveBeenCalledWith("vinted");
+      expect(await screen.findByRole("status")).toHaveTextContent(/press Done/);
+      await userEvent.click(vinted.getByRole("button", { name: /^Done/ }));
+      expect(api.finishSignIn).toHaveBeenCalledWith("vinted");
+      expect(await screen.findByRole("status")).toHaveTextContent(/saved/i);
+    });
+
+    it("says why that is not possible now", async () => {
+      api.openSignIn.mockRejectedValue(new Error("Listly is still publishing a product."));
+      render(<SettingsScreen onBack={vi.fn()} />);
+      await userEvent.click((await block("Kleinanzeigen")).getByRole("button", { name: "Open the sign-in page" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("still publishing");
+    });
+
+    it("refreshes the categories and says how many there are", async () => {
+      let finish!: () => void;
+      api.refreshCategories.mockReturnValue(new Promise((resolve) => (finish = () => resolve({ count: 3368 }))));
+      render(<SettingsScreen onBack={vi.fn()} />);
+      const refresh = (await block("Kleinanzeigen")).getByRole("button", { name: "Refresh categories" });
+      await userEvent.click(refresh);
+      expect(refresh).toBeDisabled();
+      await act(async () => finish());
+      expect(await screen.findByRole("status")).toHaveTextContent("3368");
+      expect(refresh).toBeEnabled();
+    });
   });
 
   it("does not wipe a field typed in while another one is being saved", async () => {

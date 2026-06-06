@@ -137,28 +137,37 @@ describe("PlatformBlock", () => {
     updated_at: "",
   };
 
-  it("shows the publish buttons disabled, with the reason", () => {
-    render(<PlatformBlock platform="vinted" listing={listing} />);
+  const props = {
+    platform: "vinted" as const,
+    progress: null,
+    canPublish: true,
+    disabled: false,
+    stopBeforeSubmit: false,
+    onPublish: () => {},
+    onConfirm: () => {},
+    onTakenDown: () => {},
+  };
 
-    expect(screen.getByRole("button", { name: /open the form/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /publish automatically/i })).toBeDisabled();
-    expect(screen.getByText("Publishing comes in a later step")).toBeInTheDocument();
+  it("shows what could not be set on a published listing as a note, not as an error", () => {
+    const { container } = render(<PlatformBlock {...props} listing={{ ...listing, status: "published", error: "Marke: Foo" }} />);
+    expect(screen.getByText("Marke: Foo")).toBeInTheDocument();
+    expect(container.querySelector(".error")).toBeNull();
   });
 
   it("shows the failure the last run produced", () => {
-    render(<PlatformBlock platform="vinted" listing={listing} />);
+    render(<PlatformBlock {...props} listing={listing} />);
     expect(screen.getByText(/fill title/)).toBeInTheDocument();
   });
 
   it("opens the published listing in a new tab", () => {
-    render(<PlatformBlock platform="vinted" listing={listing} />);
+    render(<PlatformBlock {...props} listing={listing} />);
     const link = screen.getByRole("link", { name: "https://www.vinted.de/items/1" });
     expect(link).toHaveAttribute("href", "https://www.vinted.de/items/1");
     expect(link).toHaveAttribute("target", "_blank");
   });
 
   it("does not link to an address that is not a web page", () => {
-    render(<PlatformBlock platform="vinted" listing={{ ...listing, external_url: "javascript:alert(1)" }} />);
+    render(<PlatformBlock {...props} listing={{ ...listing, external_url: "javascript:alert(1)" }} />);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getByText("javascript:alert(1)")).toBeInTheDocument();
   });

@@ -58,6 +58,23 @@ describe("the API layer", () => {
     expect(lastRequest()).toMatchObject({ url: "/api/products/p1", method: "DELETE" });
   });
 
+  it("knows the addresses for publishing", async () => {
+    const calls: [() => Promise<unknown>, string, string, string?][] = [
+      [() => api.publishProduct("p1", "vinted"), "POST", "/api/products/p1/publish/vinted"],
+      [() => api.confirmListing("p1", "vinted", false), "POST", "/api/products/p1/listings/vinted/resolve", '{"online":false}'],
+      [() => api.markTakenDown("p1", "vinted"), "POST", "/api/products/p1/listings/vinted/taken-down"],
+      [() => api.releaseClaim("p1"), "DELETE", "/api/products/p1/claim"],
+      [() => api.openSignIn("vinted"), "POST", "/api/login/vinted/open"],
+      [() => api.finishSignIn("vinted"), "POST", "/api/login/vinted/done"],
+      [() => api.refreshCategories("vinted"), "POST", "/api/categories/vinted"],
+    ];
+    for (const [send, method, url, body] of calls) {
+      answer({});
+      await send();
+      expect(lastRequest()).toEqual({ url, method, body });
+    }
+  });
+
   it("throws the text the server sent", async () => {
     answer({ error: 'The Notion column "KA Status" is missing.' }, 500);
     await expect(api.listProducts()).rejects.toThrow('The Notion column "KA Status" is missing.');
