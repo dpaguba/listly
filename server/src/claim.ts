@@ -57,7 +57,7 @@ export async function acquire(store: ProductStore, id: string, platform: Listing
   }
 }
 
-/** Throws unless the claim is still there and the listing is still not online. */
+/** Throws unless the claim is still there, the listing is still not online and the product not sold. */
 export async function confirmStillMine(
   store: ProductStore,
   id: string,
@@ -66,6 +66,7 @@ export async function confirmStillMine(
 ): Promise<void> {
   const product = await read(store, id);
   if (!isClaimOf(product, user, platform)) throw lost(product);
+  if (product.status === "sold") throw new RefusedError("This product was sold meanwhile. Nothing was submitted.");
   refuseOnline(product, platform);
 }
 
@@ -75,23 +76,45 @@ export async function releaseOwn(store: ProductStore, id: string, platform: List
   if (product && isClaimOf(product, user, platform)) await store.setClaim(id, null);
 }
 
-/** Ends a claim nobody is working on any more. How far its publish got is not known, so a person
- * has to look at the listing. The claim goes last: until then the product stays blocked. */
-export async function settleClaim(store: ProductStore, product: Product): Promise<Product> {
-  const claimed = product.listings.filter(({ platform }) => !product.claim?.platform || platform === product.claim.platform);
-  const unknown = claimed.filter(({ status }) => status !== "published" && status !== "sold");
-  const online = claimed.some(({ status }) => status === "published");
+/** Ends the claim that `seen` has, because nobody is working on it any more. How far its publish got
+ * is not known, so a person has to look at the listing. The claim goes last: until then the product
+ * stays blocked. The other computer may still be saving its result, so everything is read again. */
+export async function settleClaim(store: ProductStore, seen: Product): Promise<Product> {
+  const before = await read(store, seen.id);
+  if (!before.claim || !isSameClaim(before, seen)) return before;
 
+  const { platform: claimed } = before.claim;
   const listings: Partial<Record<ListingPlatform, ListingPatch>> = {};
-  for (const { platform } of unknown) {
+  for (const { platform, status } of before.listings) {
+    if ((claimed && platform !== claimed) || status === "published" || status === "sold") continue;
     listings[platform] = {
       status: "check",
       error: `Publishing was interrupted. Look on ${PLATFORM_LABELS[platform]} whether the listing is there.`,
     };
   }
-  const fields = online && isOffline(product) ? { status: "published" as const } : {};
-  if (unknown.length > 0 || fields.status) await store.patchWithListings(product.id, fields, listings);
-  return store.setClaim(product.id, null);
+  if (Object.keys(listings).length > 0) await store.patchWithListings(before.id, {}, listings);
+
+  let after = await read(store, before.id);
+  // Only a publish sets this time, so a new one means that its result was overwritten just now.
+  const overwritten: typeof listings = {};
+  for (const { platform, status, posted_at } of after.listings) {
+    if (listings[platform] && status === "check" && posted_at && posted_at !== listingOf(before, platform).posted_at) {
+      overwritten[platform] = { status: "published", error: null };
+    }
+  }
+  const online = after.listings.some(
+    ({ platform, status }) => (!claimed || platform === claimed) && (status === "published" || overwritten[platform]),
+  );
+  const fields = online && isOffline(after) ? { status: "published" as const } : {};
+  if (fields.status || Object.keys(overwritten).length > 0) {
+    await store.patchWithListings(after.id, fields, overwritten);
+    after = await read(store, after.id);
+  }
+  return isSameClaim(after, before) ? store.setClaim(after.id, null) : after;
+}
+
+function isSameClaim({ claim: a }: Product, { claim: b }: Product): boolean {
+  return a?.by === b?.by && a?.platform === b?.platform;
 }
 
 /** Whether going online changes the product status. A sale is never undone by it. */
