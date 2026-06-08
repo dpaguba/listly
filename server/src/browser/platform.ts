@@ -8,10 +8,13 @@ export interface PlatformForm {
   submitButton(page: Page): Locator;
   /** Matches the errors the form shows, and nothing once the form is gone. */
   errors: string;
-  /** Whether this address is reached only after a listing was created, and the link to it. */
-  confirmedBy(address: URL): { url: string | null } | null;
+  /** Whether this address means that a listing was created, and the link to it. `submitted` tells
+   * whether the form was sent from this tab and not refused. */
+  confirmedBy(address: URL, submitted: boolean): { url: string | null } | null;
   /** The same for a confirmation that shows only in the page. */
-  confirmedOn?(page: Page): Promise<{ url: string | null } | null>;
+  confirmedOn?(page: Page): Promise<boolean>;
+  /** The link to the new listing, from the loaded confirmation page. */
+  linkOn?(page: Page): Promise<string | null>;
   /** Whether this request sends the form. */
   isSubmission(request: Request): boolean;
 }

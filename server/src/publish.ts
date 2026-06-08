@@ -102,6 +102,7 @@ export function createPublisher(deps: PublisherDeps): Publisher {
         say(personsTurn(name, filled), true);
         outcome = await form.outcome({ byPerson: true });
       } else {
+        if (filled.category) throw new Error(`${filled.category} Nothing was submitted.`);
         if (filled.missing.length > 0) {
           throw new Error(`${name} requires these fields, and they are still empty: ${filled.missing.join(", ")}.`);
         }
@@ -337,8 +338,9 @@ function categoryOf(path: string | null): string[] {
     .filter(Boolean);
 }
 
-function personsTurn(name: string, { notes, missing }: Filled): string {
+function personsTurn(name: string, { notes, missing, category }: Filled): string {
   const parts = [`The form is filled in. Check it in the browser window and submit it there. To stop, close the tab.`];
+  if (category) parts.push(`${category} Change it there and check the fields below it.`);
   if (missing.length > 0) parts.push(`${name} still requires: ${missing.join(", ")}.`);
   return [...parts, ...notes].join(" ");
 }

@@ -14,9 +14,10 @@ export const vinted: PlatformForm = {
   submitButton: (page) => page.locator('[data-testid="upload-form-save-button"]'),
   errors: '.web_ui__Validation__validation[role="alert"]',
 
-  confirmedBy({ hostname, origin, pathname }) {
-    if (hostname !== "www.vinted.de" || !/^\/items\/\d+/.test(pathname)) return null;
-    return { url: origin + pathname };
+  // Every item has such an address, so it counts only after the form was sent.
+  confirmedBy({ hostname, origin, pathname }, submitted) {
+    const [, item] = /^(\/items\/\d+(?:-[^/]*)?)\/?$/.exec(pathname) ?? [];
+    return submitted && hostname === "www.vinted.de" && item ? { url: origin + item } : null;
   },
 
   isSubmission: (request) => request.method() === "POST" && /\/item_upload\/items\/?$/.test(new URL(request.url()).pathname),
@@ -46,7 +47,7 @@ async function fill(page: Page, draft: ListingDraft, report: Report, opened: () 
 
   report("Checking the form");
   await verify(page, draft, price);
-  return { notes: [], missing: await missingFields(page, draft.categoryPath) };
+  return { notes: [], missing: await missingFields(page, draft.categoryPath), category: null };
 }
 
 /** Set again only when nothing at all has happened, as the page may not have listened yet. */

@@ -28,11 +28,13 @@ export interface Filled {
   notes: string[];
   /** Required fields that are still empty, by the name the form gives them. */
   missing: string[];
+  /** What is wrong with the category the form shows, as a sentence. */
+  category: string | null;
 }
 
 export type Outcome =
   | { kind: "published"; url: string | null }
-  /** The form is still open and shows these errors, so nothing was created. */
+  /** The form is still open and shows these errors, and the site did not take it. */
   | { kind: "rejected"; errors: string[] }
   /** It may be online. */
   | { kind: "unknown" };
@@ -47,7 +49,8 @@ export interface ListingForm {
   submit(): Promise<void>;
   /** Waits without a time limit. With `byPerson` form errors do not end it, as they can be corrected. */
   outcome(options: { byPerson: boolean }): Promise<Outcome>;
-  /** Whether the person sent the form on their own while it was being filled in. Null: certainly not. */
+  /** What is known without waiting, as the person can send the form at any time. Null: it was not
+   * sent, or the site refused it. */
   sent(): Outcome | null;
   /** Keeps a picture of the page on this computer, for finding out what went wrong. */
   keepEvidence(): Promise<void>;

@@ -48,9 +48,11 @@ export const kleinanzeigen: PlatformForm = {
   },
 
   async confirmedOn(page) {
-    const confirmed = new URL(page.url()).pathname === CONFIRMATION || /Anzeige geht bald online/i.test(await page.title());
-    if (!confirmed) return null;
-    return { url: adUrl(/\badId: *["']?(\d+)/.exec(await page.content())?.[1]) };
+    return /Anzeige geht bald online/i.test(await page.title());
+  },
+
+  async linkOn(page) {
+    return adUrl(/\badId: *["']?(\d+)/.exec(await page.content())?.[1]);
   },
 
   isSubmission(request) {
@@ -67,7 +69,7 @@ function adUrl(id: string | null | undefined): string | null {
 async function fill(page: Page, draft: ListingDraft, report: Report, opened: () => void): Promise<Filled> {
   report("Opening the form on Kleinanzeigen");
   await openKleinanzeigen(page);
-  await chooseCategory(page, draft.categoryPath, report);
+  const chosenBy = await chooseCategory(page, draft.categoryPath, report);
   opened();
 
   const notes: string[] = [];
@@ -91,7 +93,9 @@ async function fill(page: Page, draft: ListingDraft, report: Report, opened: () 
   report("Checking the form");
   await verify(page, draft);
   const missing = (await attributesOf(page)).filter(({ required, value }) => required && !value).map(({ name }) => name);
-  return { notes, missing };
+  // What the person chose in this run is right by definition.
+  const category = chosenBy === "person" ? null : await categoryProblem(page, draft.categoryPath);
+  return { notes, missing, category };
 }
 
 /** Opens the first page of a new ad, which is the choice of the category or the form itself. */
@@ -126,15 +130,15 @@ export function childrenOf(links: CategoryLink[], parent: string): CategoryLink[
   return links.filter(({ path }) => path.startsWith(prefix) && path !== parent && !path.slice(prefix.length).includes("/"));
 }
 
-async function chooseCategory(page: Page, names: string[], report: Report): Promise<void> {
+async function chooseCategory(page: Page, names: string[], report: Report): Promise<"site" | "listly" | "person"> {
   const title = page.locator(TITLE);
-  if (await title.isVisible()) return;
+  if (await title.isVisible()) return "site";
 
   if (await clickThrough(page, names)) {
     await jitter(300, 600);
     await page.locator('form[action$="/p-anzeige-aufgeben-schritt2.html"] button[type="submit"]').click();
     await title.waitFor();
-    return;
+    return "listly";
   }
   report(
     `Listly could not find the category "${names.join(" > ")}". Choose it in the browser window and press Weiter. Listly goes on by itself.`,
@@ -142,6 +146,44 @@ async function chooseCategory(page: Page, names: string[], report: Report): Prom
   );
   // No time limit: this ends when the form appears or the tab is closed.
   await title.waitFor({ timeout: 0 });
+  return "person";
+}
+
+/** Says how the category in the form differs from the wanted one, or returns null. */
+async function categoryProblem(page: Page, wanted: string[]): Promise<string | null> {
+  const shown = await categoryOf(page, wanted);
+  if (shown.length === 0) return `Listly cannot read the category in the form. It should be "${wanted.join(" > ")}".`;
+  if (shown.length === wanted.length && shown.every((name, level) => isSame(name, wanted[level]!))) return null;
+  return `The form shows the category "${shown.join(" > ")}" instead of "${wanted.join(" > ")}".`;
+}
+
+/** The form shows the last level as a field of its own, mostly called "Art". Under another name it
+ * is recognised only by holding the wanted value. */
+async function categoryOf(page: Page, wanted: string[]): Promise<string[]> {
+  const line = page.locator("#ad-category-path");
+  if ((await line.count()) !== 1) return [];
+  const names = (await line.innerText()).split(">").map(tidy).filter(Boolean);
+  if (names.length === 0) return [];
+
+  const attributes = (await attributesOf(page)).filter(({ value }) => value);
+  const kind = attributes.find(({ name }) => /^art$/i.test(name));
+  if (kind) return [...names, await shownIn(page, kind.field)];
+  if (names.length === wanted.length - 1) {
+    for (const { field } of attributes) {
+      const shown = await shownIn(page, field);
+      if (isSame(shown, wanted.at(-1)!)) return [...names, shown];
+    }
+  }
+  return names;
+}
+
+/** What the person sees in the field, which is not the value that is sent. */
+async function shownIn(page: Page, field: string): Promise<string> {
+  const box = page.locator(`input[type="hidden"][name="attributeMap[${field}]"]`).locator("..");
+  const typed = box.locator('input[role="combobox"]');
+  if ((await typed.count()) > 0) return tidy(await typed.first().inputValue());
+  const button = box.locator("button");
+  return (await button.count()) > 0 ? tidy(await button.first().innerText()) : "";
 }
 
 /** Returns whether a complete category is chosen now. */
@@ -393,7 +435,10 @@ async function verify(page: Page, draft: ListingDraft): Promise<void> {
     check("the price", (await page.locator(PRICE).inputValue()).replace(/[.\s]/g, ""), String(draft.priceCents! / 100));
   }
   check("the number of photos", String(await page.locator(THUMBNAIL).count()), String(draft.photos.length));
-  if (draft.postalCode) check("the postal code", await page.locator(POSTAL_CODE).inputValue(), draft.postalCode);
+  if (draft.postalCode && (await page.locator(POSTAL_CODE).inputValue()) !== draft.postalCode) {
+    // Without the values, as errors are logged and saved in Notion.
+    wrong.push("the postal code is not the one from the settings");
+  }
 
   const directBuy = await directBuyOf(page);
   if (directBuy === null) {
