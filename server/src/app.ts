@@ -24,6 +24,8 @@ import type { PhotoCache } from "./photo-cache.js";
 import { fillPhotoFolder } from "./photo-folder.js";
 import { buildPrompt, draftChanges, parseDraft, type Draft } from "./prompt.js";
 import type { Publisher } from "./publish.js";
+import { SaleInputSchema, saleUpdate } from "./record-sale.js";
+import { salesOf, summarize, yearsOf } from "./sales.js";
 import { SettingsSchema, type SettingsStore } from "./settings.js";
 
 export interface AppDeps {
@@ -39,6 +41,8 @@ export interface AppDeps {
   /** Without a built frontend only the API is served. */
   dirs: { categories: string; photoFolders: string; frontend: string | null };
   port: number;
+  /** Name of the person at this computer. */
+  user: string;
   /** Further origins the page may come from, which is Vite during development. */
   devOrigins?: string[];
 }
@@ -49,6 +53,7 @@ const ProductChangeSchema = ProductPatchSchema.extend({ status: z.enum(["draft",
 const ListingChangeSchema = ListingPatchSchema.omit({ status: true, external_url: true, posted_at: true }).strict();
 const ResolveSchema = z.object({ online: z.boolean() }).strict();
 const DraftRequestSchema = z.object({ json: z.string() });
+const YearSchema = z.string().regex(/^\d{4}$/).transform(Number).optional();
 
 export function createApp(deps: AppDeps): Hono {
   const { store, events, publisher, sessions } = deps;
@@ -208,6 +213,37 @@ export function createApp(deps: AppDeps): Hono {
     const product = await read(c.req.param("id"));
     return c.json(forPage(changed(await takenDown(store, product, platform))));
   });
+
+  app.post("/api/products/:id/sale", async (c) => {
+    const input = check(SaleInputSchema, await readJson(c));
+    const product = await read(c.req.param("id"));
+    // The publish that holds the claim may be about to put the product online.
+    if (product.claim) {
+      throw fail(409, `This product is being published by ${product.claim.by ?? "somebody"}. Record the sale when that is finished, or release it.`);
+    }
+    const sale = saleUpdate(product, input);
+    if (typeof sale === "string") throw fail(400, sale);
+    return c.json(forPage(changed(await store.setSale(product.id, sale))));
+  });
+
+  app.get("/api/sales", async (c) => {
+    const asked = check(YearSchema, c.req.query("year") || undefined);
+    const products = await store.list();
+    // The page shows their photos.
+    products.forEach(remember);
+    const years = yearsOf(products);
+    const year = asked ?? years[0] ?? null;
+    const sales = salesOf(products);
+    return c.json({
+      years,
+      year,
+      ...summarize(products, year ?? undefined),
+      sales: sales.filter(({ date }) => date && Number(date.slice(0, 4)) === year),
+      undated: sales.filter(({ date }) => !date),
+    });
+  });
+
+  app.get("/api/me", (c) => c.json({ user: deps.user }));
 
   app.delete("/api/products/:id/claim", async (c) =>
     c.json(forPage(changed(await publisher.release(c.req.param("id"))))),

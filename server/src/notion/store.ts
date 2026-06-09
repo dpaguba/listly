@@ -10,7 +10,7 @@ import {
   type ProductPatch,
   type ProductStatus,
   type ProductStore,
-  type Sale,
+  type SaleUpdate,
 } from "../model.js";
 import { fromPage, readFiles, toProperties, type Properties } from "./mapping.js";
 import { RequestQueue } from "./queue.js";
@@ -123,7 +123,7 @@ export class NotionStore implements ProductStore {
     return append;
   }
 
-  setSale(id: string, sale: Sale): Promise<Product> {
+  setSale(id: string, sale: SaleUpdate): Promise<Product> {
     return this.update(id, toProperties({ fields: { status: "sold" }, sale }));
   }
 

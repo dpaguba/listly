@@ -18,7 +18,7 @@ import {
   type ProductPatch,
   type RecordedClaim,
   type RecordedSale,
-  type Sale,
+  type SaleUpdate,
 } from "../model.js";
 import {
   CLAIM_COLUMNS,
@@ -44,7 +44,7 @@ type Value = string | number | null;
 export interface Changes {
   fields?: ProductPatch;
   listings?: Partial<Record<ListingPlatform, ListingPatch>>;
-  sale?: Partial<Sale>;
+  sale?: Partial<SaleUpdate>;
   claim?: Claim | null;
   listlyId?: string;
   createdAt?: string;

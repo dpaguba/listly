@@ -42,6 +42,7 @@ async function main(dev: boolean): Promise<void> {
     openFolder: open,
     dirs: dev ? { ...DIRS, frontend: null } : DIRS,
     port,
+    user,
     devOrigins: dev ? DEV_ORIGINS : [],
   });
 

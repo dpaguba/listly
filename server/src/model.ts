@@ -57,6 +57,9 @@ export type Sale = z.infer<typeof SaleSchema>;
 /** A sale as stored. Migrated rows and rows edited by hand can lack any part of it. */
 export type RecordedSale = { [K in keyof Sale]: Sale[K] | null };
 
+/** A sale as written. A part that is left out stays as it is stored. */
+export type SaleUpdate = Pick<Sale, "price_cents"> & Partial<Sale>;
+
 export interface Photo {
   /** SHA-256 of the URL path. The query is a signature that changes on every read. */
   key: string;
@@ -145,7 +148,7 @@ export interface ProductStore {
   /** Appends JPEG photos after the existing ones. */
   addPhotos(id: string, photos: Buffer[]): Promise<Product>;
   /** Also sets the product status to "sold". */
-  setSale(id: string, sale: Sale): Promise<Product>;
+  setSale(id: string, sale: SaleUpdate): Promise<Product>;
   setClaim(id: string, claim: Claim | null): Promise<Product>;
   trash(id: string): Promise<void>;
 }
