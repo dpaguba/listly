@@ -10,7 +10,7 @@ import { makeProduct, MemoryStore } from "./memory-store.js";
 class FakeForm implements ListingForm {
   readonly steps: string[] = [];
   draft: ListingDraft | null = null;
-  filled: Filled = { notes: [], missing: [] };
+  filled: Filled = { notes: [], missing: [], category: null };
   sentByPerson: Outcome | null = null;
   onFill: (report: Report) => void | Promise<void> = () => {};
   onReady: () => void = () => {};
@@ -214,17 +214,24 @@ describe("the automatic way", () => {
   });
 
   it("keeps what could not be set as a note on the published listing", async () => {
-    form.filled = { notes: ["Marke: \"Foo\" is not on the list."], missing: [] };
+    form.filled = { notes: ["Marke: \"Foo\" is not on the list."], missing: [], category: null };
     await publish();
     expect(listing()).toMatchObject({ status: "published", error: expect.stringContaining("Foo") });
   });
 
   it("does not submit while a required field is empty", async () => {
-    form.filled = { notes: [], missing: ["Art", "Zustand"] };
+    form.filled = { notes: [], missing: ["Art", "Zustand"], category: null };
     await publish();
     expect(form.steps).not.toContain("submit");
     expect(listing()).toMatchObject({ status: "failed", error: expect.stringMatching(/Art.*Zustand/) });
     expect(store.row()).toMatchObject({ status: "ready", claim: null });
+  });
+
+  it("does not submit in another category than that of the product", async () => {
+    form.filled = { notes: [], missing: [], category: 'The form shows the category "A" instead of "B".' };
+    await publish();
+    expect(form.steps).not.toContain("submit");
+    expect(listing()).toMatchObject({ status: "failed", error: expect.stringContaining('category "A"') });
   });
 
   it.each([
@@ -318,6 +325,15 @@ describe("losing the claim while filling in", () => {
     expect(store.row().claim).toBeNull();
   });
 
+  it.each([false, true])("goes no further when the product was sold meanwhile (stop mode: %s)", async (stop) => {
+    settings.stop_before_submit = stop;
+    form.onFill = () => void (store.row().status = "sold");
+    await publish();
+    expect(form.steps).toEqual(["fill", ...(stop ? [] : ["ready"]), "evidence", "close"]);
+    expect(listing()).toMatchObject({ status: "failed", error: expect.stringContaining("sold") });
+    expect(store.row()).toMatchObject({ status: "sold", claim: null });
+  });
+
   it("does not hand the form to the person either", async () => {
     settings.stop_before_submit = true;
     form.onFill = () => void (store.row().claim = null);
@@ -342,10 +358,18 @@ describe("stopping before the submit", () => {
     expect(listing().status).toBe("published");
   });
 
+  it("asks the person to correct the category", async () => {
+    form.filled = { notes: [], missing: [], category: 'The form shows the category "A" instead of "B".' };
+    form.result = new Promise(() => {});
+    await publisher.publish("p1", "kleinanzeigen");
+    await vi.waitFor(() => expect(publisher.progress("p1")).toMatchObject({ state: "waiting" }));
+    expect(publisher.progress("p1")!.text).toMatch(/category "A".*change/i);
+  });
+
   it("holds the product and says whose turn it is while the tab is open", async () => {
     let end!: (outcome: Outcome) => void;
     form.result = new Promise((resolve) => (end = resolve));
-    form.filled = { notes: [], missing: ["Art"] };
+    form.filled = { notes: [], missing: ["Art"], category: null };
     await publisher.publish("p1", "kleinanzeigen");
     await vi.waitFor(() => expect(publisher.progress("p1")).toMatchObject({ state: "waiting" }));
     expect(publisher.progress("p1")!.text).toMatch(/Art/);
@@ -396,6 +420,19 @@ describe("the start of Listly", () => {
     expect(store.row().claim).toBeNull();
     expect(store.listing("vinted", "p2").status).toBe("pending");
     expect(store.row("p2").claim).toMatchObject({ by: "Mia" });
+  });
+
+  it("leaves a product alone whose claim changed after the list was read", async () => {
+    store.add(makeProduct({ claim: { by: "Ben", since: null, platform: "vinted" } }));
+    const list = store.list.bind(store);
+    store.list = async () => {
+      const products = await list();
+      store.row().claim = { by: "Mia", since: null, platform: "vinted" };
+      return products;
+    };
+    await publisher.recover();
+    expect(store.writes).toEqual([]);
+    expect(store.row().claim).toMatchObject({ by: "Mia" });
   });
 
   it("refuses to publish until that is done", async () => {

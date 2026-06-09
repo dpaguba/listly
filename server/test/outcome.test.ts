@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Browser, Page } from "playwright";
 import { kleinanzeigen } from "../src/browser/kleinanzeigen.js";
-import { waitForOutcome } from "../src/browser/outcome.js";
+import { type Submission, waitForOutcome } from "../src/browser/outcome.js";
 import { launchChrome, openTab } from "./browser.js";
 
 const HOME = "https://www.kleinanzeigen.de";
@@ -51,6 +51,48 @@ describe("waitForOutcome", () => {
     expect(await outcome).toMatchObject({ kind: "published" });
   });
 
+  it("waits for the rest of the page when the title arrives before the number of the ad", async () => {
+    // A script that is still loading holds back what comes after it, as a slow answer does.
+    await page.route("**/spaet.html", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<title>Deine Anzeige geht bald online</title><script src="/slow.js"></script><script>window.d = { adId: 3100000077 };</script>`,
+      }),
+    );
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/slow.js", async (route) => {
+      await slow;
+      await route.fulfill({ contentType: "text/javascript", body: "" }).catch(() => {});
+    });
+    const outcome = waitForOutcome(page, kleinanzeigen);
+    await page.goto(`${HOME}/spaet.html`, { waitUntil: "commit" });
+    expect(await soon(outcome)).toBe("waiting");
+    answer();
+    expect(await outcome).toEqual({ kind: "published", url: `${HOME}/s-anzeige/3100000077` });
+  });
+
+  it("still knows that the ad is online when the tab is closed before its number was there", async () => {
+    await page.route("**/spaet.html", (route) =>
+      route.fulfill({ contentType: "text/html", body: `<title>Deine Anzeige geht bald online</title><script src="/slow.js"></script>` }),
+    );
+    await page.route("**/slow.js", () => {});
+    const outcome = waitForOutcome(page, kleinanzeigen);
+    await page.goto(`${HOME}/spaet.html`, { waitUntil: "commit" });
+    expect(await soon(outcome)).toBe("waiting");
+    await page.close();
+    expect(await outcome).toEqual({ kind: "published", url: null });
+  });
+
+  it("knows that the ad is online when the page never names its number", async () => {
+    await page.route("**/ohne.html", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>Deine Anzeige geht bald online</title>" }),
+    );
+    const outcome = waitForOutcome(page, kleinanzeigen);
+    await page.goto(`${HOME}/ohne.html`);
+    expect(await outcome).toEqual({ kind: "published", url: null });
+  });
+
   it("returns every visible error once", async () => {
     await showError("Bitte gib einen Wert ein.");
     await showError("Bitte gib einen Wert ein.");
@@ -60,6 +102,11 @@ describe("waitForOutcome", () => {
       kind: "rejected",
       errors: ["Bitte gib einen Wert ein.", "Bitte gib eine PLZ ein."],
     });
+  });
+
+  it("does not call a form rejected that may have arrived", async () => {
+    await showError("Etwas ist schiefgelaufen");
+    expect(await waitForOutcome(page, kleinanzeigen, { submission: () => "unsure" })).toEqual({ kind: "unknown" });
   });
 
   it("keeps waiting on a form without errors, and on any other page", async () => {
@@ -73,10 +120,10 @@ describe("waitForOutcome", () => {
 
   it("ignores errors while the form is still being sent, and while the person is at it", async () => {
     await showError("Bitte gib einen Wert ein.");
-    let sending = true;
-    const outcome = waitForOutcome(page, kleinanzeigen, { sending: () => sending });
+    let submission: Submission = "sending";
+    const outcome = waitForOutcome(page, kleinanzeigen, { submission: () => submission });
     expect(await soon(outcome)).toBe("waiting");
-    sending = false;
+    submission = "none";
     expect(await outcome).toMatchObject({ kind: "rejected" });
 
     const byPerson = waitForOutcome(page, kleinanzeigen, { byPerson: true });

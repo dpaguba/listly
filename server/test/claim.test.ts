@@ -90,6 +90,12 @@ describe("confirmStillMine", () => {
     await expect(confirmStillMine(store, "p1", "Ben", "kleinanzeigen")).rejects.toThrow();
   });
 
+  it("throws when the product was sold meanwhile", async () => {
+    store.row().claim = claimOf("Ben");
+    store.row().status = "sold";
+    await expect(confirmStillMine(store, "p1", "Ben", "kleinanzeigen")).rejects.toThrow(/sold/);
+  });
+
   it("throws when the listing may be online by now", async () => {
     store.row().claim = claimOf("Ben");
     store.listing("kleinanzeigen").status = "check";
@@ -98,6 +104,46 @@ describe("confirmStillMine", () => {
 });
 
 describe("settleClaim", () => {
+  const PUBLISHED = { status: "published", external_url: "https://x.test/1", posted_at: "2026-12-24T09:01:00.000Z" } as const;
+
+  it("sees what the other computer saved since the product was read", async () => {
+    store.row().claim = claimOf("Mia");
+    const seen = structuredClone(store.row());
+    Object.assign(store.listing("kleinanzeigen"), PUBLISHED);
+    await settleClaim(store, seen);
+    expect(store.listing("kleinanzeigen")).toMatchObject(PUBLISHED);
+    expect(store.row()).toMatchObject({ status: "published", claim: null });
+  });
+
+  it("gives back a result that arrived just before its own write", async () => {
+    store.row().claim = claimOf("Mia");
+    store.beforeWrite = (write) => {
+      if ("listing" in write && write.patch.status === "check") Object.assign(store.listing("kleinanzeigen"), PUBLISHED);
+    };
+    await settleClaim(store, store.row());
+    expect(store.listing("kleinanzeigen")).toMatchObject({ ...PUBLISHED, error: null });
+    expect(store.row()).toMatchObject({ status: "published", claim: null });
+  });
+
+  it.each([
+    ["ended by itself", null],
+    ["now belongs to somebody else", claimOf("Eva")],
+    ["is for the other platform now", claimOf("Mia", "vinted")],
+  ])("changes nothing when the claim %s", async (_name, claim) => {
+    store.row().claim = claimOf("Mia");
+    const seen = structuredClone(store.row());
+    store.row().claim = claim;
+    expect(await settleClaim(store, seen)).toMatchObject({ claim });
+    expect(store.writes).toEqual([]);
+  });
+
+  it("does not clear a claim that somebody else took meanwhile", async () => {
+    store.row().claim = claimOf("Mia");
+    store.afterWrite = () => (store.row().claim = claimOf("Eva"));
+    await settleClaim(store, store.row());
+    expect(store.row().claim).toMatchObject({ by: "Eva" });
+  });
+
   it("asks to check the claimed listing before it lets go of the claim", async () => {
     store.row().claim = claimOf("Ben");
     await settleClaim(store, store.row());

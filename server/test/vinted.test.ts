@@ -34,7 +34,7 @@ const suggest = (category: string) =>
 
 it("fills in the text, the photos and the price with cents", async () => {
   await suggest(LEAF);
-  expect(await fill()).toEqual({ notes: [], missing: [] });
+  expect(await fill()).toEqual({ notes: [], missing: [], category: null });
   expect(await page.locator("#title").inputValue()).toBe("Nike Air Jordan 1");
   expect(await page.locator("#description").inputValue()).toContain("Versand möglich.");
   expect(await page.locator("#price").inputValue()).toBe("12,50 €");
@@ -74,6 +74,38 @@ it("does not take another page of Vinted for a success", async () => {
   const outcome = form.outcome({ byPerson: false });
   await page.close();
   expect(await outcome).toEqual({ kind: "unknown" });
+});
+
+it("does not take the page of an item for a success when nothing was submitted", async () => {
+  await suggest(LEAF);
+  await fill();
+  const outcome = form.outcome({ byPerson: true });
+  await page.goto(`${HOME}/items/7200000042-nike-air-jordan-1`);
+  await page.close();
+  expect(await outcome).toEqual({ kind: "unknown" });
+  expect(form.sent()).toEqual({ kind: "unknown" });
+});
+
+it("does not take the page of an item for a success after a refused submission", async () => {
+  await suggest(LEAF);
+  await page.route("**/api/v2/item_upload/items", (route) => route.fulfill({ status: 400, body: "" }));
+  await fill();
+  await form.submit();
+  await page.waitForURL("**/items/7200000042*");
+  await page.close();
+  expect(await form.outcome({ byPerson: true })).toEqual({ kind: "unknown" });
+});
+
+it.each([
+  ["/items/7200000042", "/items/7200000042"],
+  ["/items/7200000042-nike-air-jordan-1/", "/items/7200000042-nike-air-jordan-1"],
+  ["/items/7200000042/edit", null],
+  ["/items/7200000042-nike/edit", null],
+  ["/items/new", null],
+])("reads the address %s", (pathname, link) => {
+  const address = new URL(HOME + pathname);
+  expect(vinted.confirmedBy(address, true)).toEqual(link && { url: HOME + link });
+  expect(vinted.confirmedBy(address, false)).toBeNull();
 });
 
 it("asks to sign in when Vinted leads away from the form", async () => {

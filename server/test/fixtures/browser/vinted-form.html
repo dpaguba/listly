@@ -40,7 +40,7 @@
   byId("price").onblur = (event) => {
     if (event.target.value) event.target.value = event.target.value.replace(" €", "") + " €";
   };
-  document.querySelector("[data-testid=upload-form-save-button]").onclick = () => {
+  document.querySelector("[data-testid=upload-form-save-button]").onclick = async () => {
     window.clicks += 1;
     if (!byId("category").value) {
       const error = document.createElement("div");
@@ -50,6 +50,7 @@
       byId("category").after(error);
       return;
     }
+    await fetch("/api/v2/item_upload/items", { method: "POST" });
     location.href = "/items/7200000042-nike-air-jordan-1?from=upload";
   };
 </script>

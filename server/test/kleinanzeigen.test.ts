@@ -47,7 +47,7 @@ const clicks = () => page.evaluate(() => (window as unknown as { clicks: number 
 describe("filling in the form", () => {
   it("picks the category and fills in every field", async () => {
     const filled = await fill();
-    expect(filled).toEqual({ notes: [], missing: [] });
+    expect(filled).toEqual({ notes: [], missing: [], category: null });
     expect(new URL(page.url()).pathname).toBe(FORM);
     expect(await value("#ad-title")).toBe("Nike Air Jordan 1");
     expect(await value("#ad-description")).toBe("Ungetragen, mit Karton.\n\nVersand möglich.");
@@ -165,7 +165,8 @@ describe("the category", () => {
     await page.getByRole("link", { name: "Herrenschuhe" }).click();
     await page.getByRole("link", { name: "Sandalen" }).click();
     await page.getByRole("button", { name: "Weiter" }).click();
-    await filling;
+    // The person has decided, so what the form shows is right.
+    expect((await filling).category).toBeNull();
     expect(await value("#ad-title")).toBe("Nike Air Jordan 1");
   });
 
@@ -177,6 +178,43 @@ describe("the category", () => {
     await expect(filling).rejects.toThrow();
     expect(form.sent()).toBeNull();
   });
+});
+
+describe("the category the form shows", () => {
+  it("is right when Listly or the site itself chose the one of the product", async () => {
+    expect((await fill()).category).toBeNull();
+    await skipCategory("");
+    expect((await fill()).category).toBeNull();
+  });
+
+  it.each([
+    ["another last level", "art=Sandalen", /Herrenschuhe > Sandalen.*instead of.*Sneaker & Sportschuhe/],
+    ["another category", "category=Mode %26 Beauty > Damenschuhe", /Damenschuhe/],
+    ["no last level", "noart", /instead of/],
+    ["nothing Listly can read", "nocategory", /cannot read the category/],
+  ])("is reported when the site opened the form with %s", async (_name, variant, reason) => {
+    await skipCategory(variant);
+    expect((await fill()).category).toMatch(reason);
+  });
+
+  it("is found when the field of the last level has another name", async () => {
+    await skipCategory("otherlabel");
+    expect((await fill()).category).toBeNull();
+    await skipCategory("otherlabel&art=Sandalen");
+    expect((await fill()).category).toMatch(/instead of/);
+  });
+
+  it("is reported when it is less exact than that of the form", async () => {
+    await skipCategory("");
+    expect((await fill({ categoryPath: ["Mode & Beauty", "Herrenschuhe"] })).category).toMatch(/instead of/);
+  });
+});
+
+it("never repeats a postal code in an error", async () => {
+  await skipCategory("shortzip");
+  const error = await fill().catch((e: Error) => e);
+  expect((error as Error).message).toMatch(/postal code/);
+  expect((error as Error).message).not.toMatch(/10115|99999/);
 });
 
 it("asks to sign in when Kleinanzeigen shows its login page", async () => {
@@ -228,6 +266,65 @@ describe("submitting", () => {
     await form.submit();
     await vi.waitFor(() => expect(form.sent()).toEqual({ kind: "unknown" }));
     await page.close();
+    expect(await form.outcome({ byPerson: false })).toEqual({ kind: "unknown" });
+  });
+
+  const ERROR = "Etwas ist schiefgelaufen";
+  const SEND = "**/_actions/postListingWeb.submitListing/";
+  /** The site answers the submission like this and then shows an error instead of the new ad. */
+  const answerWith = async (answer: number | "reset") => {
+    await page.route(SEND, (route) =>
+      answer === "reset" ? route.abort("connectionreset") : route.fulfill({ status: answer, body: "" }),
+    );
+    await page.evaluate((text) => {
+      const button = document.querySelector<HTMLButtonElement>("#send")!;
+      button.onclick = async () => {
+        document.querySelector(".text-critical")?.remove();
+        await fetch("/_actions/postListingWeb.submitListing/", { method: "POST" }).catch(() => {});
+        button.insertAdjacentHTML("afterend", `<div class="text-critical">${text}</div>`);
+      };
+    }, ERROR);
+  };
+
+  it.each([504, 500, 200, 302, 408, 409, 429, "reset"] as const)(
+    "is in doubt when the answer to the submission was %s, whatever error the page shows",
+    async (answer) => {
+      await fill();
+      await answerWith(answer);
+      await form.submit();
+      expect(await form.outcome({ byPerson: false })).toEqual({ kind: "unknown" });
+      expect(form.sent()).toEqual({ kind: "unknown" });
+    },
+  );
+
+  it("was not accepted when the submission was refused as invalid", async () => {
+    await fill();
+    await answerWith(400);
+    await form.submit();
+    expect(await form.outcome({ byPerson: false })).toEqual({ kind: "rejected", errors: [ERROR] });
+    expect(form.sent()).toBeNull();
+  });
+
+  it("is in doubt again when a second submission after a refused one gets no clear answer", async () => {
+    await fill();
+    await answerWith(400);
+    await form.submit();
+    expect(await form.outcome({ byPerson: false })).toMatchObject({ kind: "rejected" });
+    await page.unroute(SEND);
+    await answerWith(504);
+    await form.submit();
+    expect(await form.outcome({ byPerson: false })).toEqual({ kind: "unknown" });
+    expect(form.sent()).toEqual({ kind: "unknown" });
+  });
+
+  it("stays in doubt when a refused submission follows an unclear one", async () => {
+    await fill();
+    await answerWith(504);
+    await form.submit();
+    expect(await form.outcome({ byPerson: false })).toEqual({ kind: "unknown" });
+    await page.unroute(SEND);
+    await answerWith(400);
+    await form.submit();
     expect(await form.outcome({ byPerson: false })).toEqual({ kind: "unknown" });
   });
 

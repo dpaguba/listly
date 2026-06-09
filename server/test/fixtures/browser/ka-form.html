@@ -2,7 +2,8 @@
 <html lang="de">
 <!-- Reduced from the real form of August and December 2026, without any data of a person.
      The script stands in for the site's own. Tests change it through the query:
-     late (handlers attached late), nobuynow, stuckbuynow, otherbuynow, radiobuynow, shorttitle, paid, unbranded. -->
+     late (handlers attached late), nobuynow, stuckbuynow, otherbuynow, radiobuynow, shorttitle, paid, unbranded, shortzip,
+     art, noart, otherlabel, category, nocategory. -->
 <head><title>Anzeige aufgeben | kleinanzeigen.de</title></head>
 <body>
 <main id="main">
@@ -11,12 +12,12 @@
   <fieldset><legend>Anzeigendetails</legend>
     <label for="ad-title">Titel</label>
     <input id="ad-title" maxlength="65" name="title" value="">
-    <span id="ad-category-path">Mode &amp; Beauty &gt; Herrenschuhe</span>
+    <span id="ad-category-path"><span class="mr-small">Mode &amp; Beauty<span aria-hidden="true"> &gt; </span>Herrenschuhe</span></span>
   </fieldset>
   <fieldset><legend>Eigenschaften und Versand</legend>
     <div><label for="schuhe_herren.art">Art<span aria-hidden="true">*</span> <span class="sr-only">Erforderlich</span></label>
-      <div><input type="hidden" name="attributeMap[schuhe_herren.art]" value="sneaker">
-        <button id="schuhe_herren.art" type="button" role="combobox" aria-expanded="false" data-options="Sneaker|Sandalen">Sneaker</button></div></div>
+      <div><input type="hidden" name="attributeMap[schuhe_herren.art]" value="sneaker_sportschuhe">
+        <button id="schuhe_herren.art" type="button" role="combobox" aria-expanded="false" data-options="Sneaker &amp; Sportschuhe|Sandalen">Sneaker &amp; Sportschuhe</button></div></div>
     <div><label for="schuhe_herren.brand">Marke<span aria-hidden="true">*</span> <span class="sr-only">Erforderlich</span></label>
       <div><input type="hidden" name="attributeMap[schuhe_herren.brand]" value="">
         <input id="schuhe_herren.brand" role="combobox" aria-haspopup="listbox" aria-expanded="false" value="" data-options="Nike|Nike SB|Levi's|Sonstige"></div></div>
@@ -147,6 +148,15 @@
       <label for="ad-buy-now-false"><input id="ad-buy-now-false" type="radio" name="buyNow" value="false">Nein, “Direkt kaufen” nicht nutzen</label>
     </fieldset>`;
   }
+  if (query.has("art")) {
+    byId("schuhe_herren.art").textContent = query.get("art");
+    hiddenOf(byId("schuhe_herren.art")).value = query.get("art").toLowerCase();
+  }
+  if (query.has("otherlabel")) document.querySelector('label[for="schuhe_herren.art"]').textContent = "Gerät";
+  if (query.has("noart")) hiddenOf(byId("schuhe_herren.art")).value = "";
+  if (query.has("category")) byId("ad-category-path").textContent = query.get("category");
+  if (query.has("nocategory")) byId("ad-category-path").remove();
+  if (query.has("shortzip")) byId("ad-zip-code").oninput = (event) => (event.target.value = "99999");
   if (query.has("shorttitle")) byId("ad-title").maxLength = 10;
   if (query.has("paid")) byId("highlight").checked = true;
   if (query.has("unbranded")) byId("schuhe_herren.brand").dataset.options = "Adidas";
