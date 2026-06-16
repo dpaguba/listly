@@ -12,6 +12,7 @@ import {
   publishProduct,
   readProduct,
   readSettings,
+  recordSale,
   releaseClaim,
   removeProduct,
   saveListing,
@@ -22,15 +23,21 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Dropdown } from "../components/Dropdown";
 import { TextArea, TextField } from "../components/Field";
 import { PlatformBlock } from "../components/PlatformBlock";
+import { SoldDialog } from "../components/SoldDialog";
 import { ProductStatusPill } from "../components/StatusPill";
+import { berlinDate, formatDay } from "../dates";
+import { formatEuros } from "../money";
 import { pendingSaves, setUnsaved, track } from "../pending";
 import {
   CONDITION_LABELS,
   PLATFORM_LABELS,
+  SALE_PLATFORM_LABELS,
   type Claim,
   type Condition,
   type ListingPlatform,
   type Product,
+  type Sale,
+  type SaleInput,
 } from "../types";
 
 const CLAUDE_URL = "https://claude.ai/new";
@@ -114,6 +121,8 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [stopBeforeSubmit, setStopBeforeSubmit] = useState<boolean | null>(null);
+  const [selling, setSelling] = useState(false);
+  const saleEntered = useRef(false);
 
   const [panelOpen, setPanelOpen] = useState(false);
   const [promptText, setPromptText] = useState("");
@@ -140,7 +149,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   };
 
   const reportUnsaved = () => {
-    const hasEdits = Object.keys(latestEdits.current).length > 0;
+    const hasEdits = Object.keys(latestEdits.current).length > 0 || saleEntered.current;
     const hasAnswer = latestAnswer.current.trim() !== "";
     if (!hasAnswer) setUnsaved(hasEdits);
     else {
@@ -148,6 +157,23 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
       setUnsaved(true, `Claude's answer was pasted but not applied${more}. Leave anyway?`);
     }
   };
+
+  const enterSale = (entered: boolean) => {
+    saleEntered.current = entered;
+    reportUnsaved();
+  };
+
+  const closeSale = () => {
+    enterSale(false);
+    setSelling(false);
+  };
+
+  /** The dialog shows why it failed and keeps what was entered. */
+  const saveSale = (sale: SaleInput) =>
+    inOrder(async () => {
+      showSaved(await recordSale(id, sale));
+      closeSale();
+    });
 
   const dropEdit = (name: FieldName) => {
     const { [name]: _dropped, ...rest } = latestEdits.current;
@@ -396,6 +422,9 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
               ? "Prepare for claude.ai"
               : "Rebuild the prompt"}
         </button>
+        <button onClick={() => setSelling(true)} disabled={isBusy || product.claim !== null || selling}>
+          {product.status === "sold" ? "Edit sale" : "Sold"}
+        </button>
         <div className="spacer" />
         {canDelete(product) && (
           <button className="danger" onClick={() => setConfirmDelete(true)} disabled={isBusy}>
@@ -403,6 +432,12 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
           </button>
         )}
       </div>
+
+      {product.status === "sold" && <p>{describeSale(product.sale)}</p>}
+
+      {selling && <SoldDialog product={product} onSave={saveSale} onCancel={closeSale} onDirty={enterSale} />}
+
+      {product.status === "sold" && <TakeDownReminder product={product} />}
 
       {confirmDelete && (
         <ConfirmDialog
@@ -500,6 +535,44 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
       ))}
     </>
   );
+}
+
+/** Listly never removes a listing itself, so a sold product stays online until a person does. */
+function TakeDownReminder({ product }: { product: Product }) {
+  const online = product.listings.filter(({ status }) => status === "published" || status === "check");
+  if (online.length === 0) return null;
+  return (
+    <div className="platform-block reminder" role="note" aria-label="Take the listing down">
+      <strong>Take the listing down.</strong> Listly does not do it. Remove it yourself, then say so below:
+      <ul>
+        {online.map(({ platform, status, external_url: url }) => (
+          <li key={platform}>
+            {PLATFORM_LABELS[platform]}
+            {status === "check" && " (it may be online, look first)"}
+            {url && /^https?:\/\//i.test(url) && (
+              <>
+                {": "}
+                <a className="link-out" href={url} target="_blank" rel="noreferrer">
+                  {url}
+                </a>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function describeSale(sale: Sale | null): string {
+  const { price_cents = null, sold_at = null, platform = null, sold_by = null } = sale ?? {};
+  return [
+    `Sold for ${price_cents === null ? "price not recorded" : formatEuros(price_cents)} on ${
+      sold_at ? formatDay(berlinDate(sold_at)) : "date not recorded"
+    }`,
+    platform ? SALE_PLATFORM_LABELS[platform] : "platform not recorded",
+    `${sold_by ? `by ${sold_by}` : "seller not recorded"}.`,
+  ].join(", ");
 }
 
 /** Both platforms publish the same text. */

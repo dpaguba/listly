@@ -40,6 +40,48 @@ export interface Listing {
   updated_at: string;
 }
 
+export type SalePlatform = ListingPlatform | "other";
+
+/** A sale as stored. Migrated products can lack any part of it. */
+export interface Sale {
+  price_cents: number | null;
+  sold_at: string | null;
+  platform: SalePlatform | null;
+  sold_by: string | null;
+}
+
+/** What is sent to record or correct a sale. Null leaves a part that was never recorded empty. */
+export interface SaleInput {
+  price_cents: number;
+  /** YYYY-MM-DD, the day in Berlin. */
+  date: string | null;
+  platform: SalePlatform | null;
+  sold_by: string | null;
+}
+
+export interface SoldItem {
+  id: string;
+  title: string;
+  photo: Photo | null;
+  price_cents: number | null;
+  /** YYYY-MM-DD */
+  date: string | null;
+  platform: SalePlatform | null;
+  sold_by: string | null;
+}
+
+export interface SalesReport {
+  /** Years with sales, newest first. */
+  years: number[];
+  year: number | null;
+  months: { month: string; count: number; total_cents: number }[];
+  year_total_cents: number;
+  year_count: number;
+  sales: SoldItem[];
+  /** Sales without a date belong to no year. */
+  undated: SoldItem[];
+}
+
 export interface Product {
   id: string;
   title: string;
@@ -56,6 +98,7 @@ export interface Product {
   created_at: string;
   updated_at: string;
   sold_at: string | null;
+  sale: Sale | null;
   claim: Claim | null;
   publishing: Progress | null;
   photos: Photo[];
@@ -104,6 +147,8 @@ export const PLATFORM_LABELS: Record<ListingPlatform, string> = {
   kleinanzeigen: "Kleinanzeigen",
   vinted: "Vinted",
 };
+
+export const SALE_PLATFORM_LABELS: Record<SalePlatform, string> = { ...PLATFORM_LABELS, other: "Other" };
 
 export const STATUS_LABELS: Record<ProductStatus, string> = {
   draft: "Draft",

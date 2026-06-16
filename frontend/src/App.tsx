@@ -9,12 +9,14 @@ import { GuideScreen } from "./screens/Guide";
 import { List } from "./screens/List";
 import { NewProduct } from "./screens/New";
 import { ProductScreen } from "./screens/Product";
+import { Sales } from "./screens/Sales";
 import { SettingsScreen } from "./screens/Settings";
 import type { Product } from "./types";
 
 type View =
   | { screen: "list" }
   | { screen: "new" }
+  | { screen: "sales" }
   | { screen: "settings" }
   | { screen: "guide" }
   | { screen: "product"; id: string };
@@ -81,6 +83,9 @@ export function App() {
           <button className="link" onClick={() => go({ screen: "list" })}>
             All products
           </button>
+          <button className="link" onClick={() => go({ screen: "sales" })}>
+            Sales
+          </button>
           <button className="link" onClick={() => go({ screen: "guide" })}>
             How it works
           </button>
@@ -99,6 +104,8 @@ export function App() {
         {view.screen === "list" && (
           <List onOpen={(id) => go({ screen: "product", id })} />
         )}
+
+        {view.screen === "sales" && <Sales onOpen={(id) => go({ screen: "product", id })} />}
 
         {view.screen === "new" && (
           <NewProduct

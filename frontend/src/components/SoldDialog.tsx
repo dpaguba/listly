@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+
+import { messageOf, readUser } from "../api";
+import { berlinDate } from "../dates";
+import { formatAmount, formatEuros, parsePrice } from "../money";
+import { SALE_PLATFORM_LABELS, type Product, type SaleInput, type SalePlatform } from "../types";
+import { Dropdown } from "./Dropdown";
+import { TextField } from "./Field";
+
+const PLATFORM_OPTIONS = (Object.keys(SALE_PLATFORM_LABELS) as SalePlatform[]).map((value) => ({
+  value,
+  label: SALE_PLATFORM_LABELS[value],
+}));
+
+interface SoldDialogProps {
+  product: Product;
+  /** Rejects with the reason when the sale was not saved. */
+  onSave: (sale: SaleInput) => Promise<void>;
+  onCancel: () => void;
+  /** Whether something was entered that is not saved. */
+  onDirty: (dirty: boolean) => void;
+}
+
+/** Records a sale, or corrects the one of a sold product. */
+export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogProps) {
+  // As it was when the dialog opened: a change elsewhere must not replace what is being typed.
+  const [{ editing, recorded, asked, today }] = useState(() => ({
+    editing: product.status === "sold",
+    recorded: product.status === "sold" ? product.sale : null,
+    asked: product.price_cents,
+    today: berlinDate(new Date()),
+  }));
+  const [price, setPrice] = useState(() =>
+    recorded && recorded.price_cents !== null ? formatAmount(recorded.price_cents) : "",
+  );
+  const [date, setDate] = useState(() => {
+    if (!editing) return today;
+    return recorded?.sold_at ? berlinDate(recorded.sold_at) : "";
+  });
+  const [platform, setPlatform] = useState<SalePlatform | "">(() => {
+    if (editing) return recorded?.platform ?? "";
+    const published = product.listings.filter(({ status }) => status === "published");
+    return published.length === 1 ? published[0]!.platform : "";
+  });
+  const [seller, setSeller] = useState(recorded?.sold_by ?? "");
+  const sellerTyped = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const form = useRef<HTMLFormElement>(null);
+  // The dialog can open below the edge of the window.
+  useEffect(() => form.current?.querySelector("input")?.focus(), []);
+
+  useEffect(() => {
+    if (editing) return;
+    // Without the answer the person types the name.
+    readUser().then(
+      ({ user }) => {
+        if (!sellerTyped.current) setSeller(user);
+      },
+      () => {},
+    );
+  }, [editing]);
+
+  const enter = <T,>(set: (value: T) => void) => {
+    return (value: T) => {
+      set(value);
+      onDirty(true);
+    };
+  };
+
+  /** A string is why it cannot be saved. */
+  const read = (): SaleInput | string => {
+    const price_cents = parsePrice(price);
+    if (!price.trim()) return "Enter the price you really got. 0 means given away.";
+    if (price_cents === null) return "Write the price as 12 or 12,50, without a thousands separator.";
+    // Only what was never recorded may stay empty.
+    if (!date && (!editing || recorded?.sold_at)) return "Enter the date of the sale.";
+    if (date > today) return "The date of the sale cannot be in the future.";
+    if (!platform && (!editing || recorded?.platform)) return "Choose where it was sold.";
+    const sold_by = seller.trim();
+    if (!sold_by && (!editing || recorded?.sold_by)) return "Enter who sold it.";
+    return { price_cents, date: date || null, platform: platform || null, sold_by: sold_by || null };
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const sale = read();
+    if (typeof sale === "string") {
+      setError(sale);
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      await onSave(sale);
+    } catch (failure) {
+      setError(messageOf(failure));
+      setSaving(false);
+    }
+  };
+
+  const title = editing ? "Edit sale" : "Sold";
+
+  return (
+    <form ref={form} className="platform-block sale-panel" role="dialog" aria-label={title} noValidate onSubmit={submit}>
+      <h3>{title}</h3>
+      <div className="sale-fields">
+        <TextField
+          label="Price you got (€)"
+          hint={asked === null ? undefined : `(asked ${formatEuros(asked)})`}
+          value={price}
+          onChange={enter(setPrice)}
+        />
+        <TextField label="Date" type="date" max={today} value={date} onChange={enter(setDate)} />
+        <Dropdown
+          label="Platform"
+          value={platform}
+          options={PLATFORM_OPTIONS}
+          emptyLabel={editing && !recorded?.platform ? "Not recorded" : "Choose"}
+          onChange={enter((value: SalePlatform | null) => setPlatform(value ?? ""))}
+        />
+        <TextField
+          label="Sold by"
+          value={seller}
+          onChange={enter((value: string) => {
+            sellerTyped.current = true;
+            setSeller(value);
+          })}
+        />
+      </div>
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+      <div className="row">
+        <button type="submit" className="primary" disabled={saving}>
+          {saving ? "Saving…" : "Save"}
+        </button>
+        <button type="button" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

@@ -6,6 +6,8 @@ import type {
   ProductPatch,
   ProductStatus,
   PromptForProduct,
+  SaleInput,
+  SalesReport,
   Settings,
   SettingsAnswer,
 } from "./types";
@@ -103,6 +105,19 @@ export function markTakenDown(id: string, platform: ListingPlatform): Promise<Pr
 
 export function releaseClaim(id: string): Promise<Product> {
   return request("DELETE", `/products/${id}/claim`);
+}
+
+export function recordSale(id: string, sale: SaleInput): Promise<Product> {
+  return request("POST", `/products/${id}/sale`, sale);
+}
+
+export function readSales(year?: number): Promise<SalesReport> {
+  return request("GET", year ? `/sales?year=${year}` : "/sales");
+}
+
+/** The person at this computer. */
+export function readUser(): Promise<{ user: string }> {
+  return request("GET", "/me");
 }
 
 export function openSignIn(platform: ListingPlatform): Promise<void> {
