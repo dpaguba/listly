@@ -67,6 +67,7 @@ function startApp() {
     dirs: { categories: path.join(dir, "categories"), photoFolders: path.join(dir, "folders"), frontend: path.join(dir, "dist") },
     port: PORT,
     devOrigins: [DEV_ORIGIN],
+    user: "Ben",
   });
 }
 
@@ -79,7 +80,10 @@ beforeEach(async () => {
   store = new NotionStore({ api: notion.api, dataSourceId: "source", queue: new RequestQueue() });
   app = startApp();
 });
-afterEach(() => rm(dir, { recursive: true }));
+afterEach(async () => {
+  vi.useRealTimers();
+  await rm(dir, { recursive: true });
+});
 
 interface Options {
   json?: unknown;
@@ -626,5 +630,141 @@ describe("the platforms", () => {
 
   it("refreshes the categories", async () => {
     expect(await (await call("POST", "/api/categories/kleinanzeigen")).json()).toEqual({ count: 12 });
+  });
+});
+
+describe("sales", () => {
+  const SALE = { price_cents: 1250, date: "2026-03-05", platform: "vinted", sold_by: "Mia" };
+  const sell = (id: string, changes: object = {}) => call("POST", `/api/products/${id}/sale`, { json: { ...SALE, ...changes } });
+  /** A sale as the migration left it. */
+  const migrated = async (sale: object) =>
+    (await store.create({ notes: null, photos: [], fields: { title: "Old", status: "sold" }, sale })).id;
+
+  it("names the person at this computer", async () => {
+    expect(await (await call("GET", "/api/me")).json()).toEqual({ user: "Ben" });
+  });
+
+  it.each(["draft", "ready", "published", "archived"] as const)("records the sale of a %s product", async (status) => {
+    const { id } = await newProduct(status);
+    const response = await sell(id);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "sold", sale: { price_cents: 1250, sold_by: "Mia" } });
+    expect((await store.get(id))!.sale).toEqual({
+      price_cents: 1250,
+      sold_at: "2026-03-05T12:00:00.000Z",
+      platform: "vinted",
+      sold_by: "Mia",
+    });
+  });
+
+  it("takes a product that was given away", async () => {
+    const { id } = await newProduct();
+    expect((await sell(id, { price_cents: 0 })).status).toBe(200);
+  });
+
+  it("takes today in Berlin, even when it is still yesterday elsewhere", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T23:30:00.000Z"));
+    const { id } = await newProduct();
+    expect((await sell(id, { date: "2027-01-02" })).status).toBe(400);
+    expect((await sell(id, { date: "2027-01-01" })).status).toBe(200);
+  });
+
+  it.each([
+    { price_cents: -1 },
+    { price_cents: 12.5 },
+    { price_cents: null },
+    { date: "2999-01-01" },
+    { date: "2026-02-30" },
+    { date: "5.3.2026" },
+    { date: null },
+    { platform: "ebay" },
+    { platform: null },
+    { sold_by: "  " },
+    { sold_by: null },
+  ])("refuses %j and writes nothing", async (changes) => {
+    const { id } = await newProduct();
+    expect((await sell(id, changes)).status).toBe(400);
+    expect(notion.count("pages.update")).toBe(0);
+  });
+
+  it("is refused while somebody is publishing the product", async () => {
+    const { id } = await newProduct("ready");
+    await store.setClaim(id, { by: "Mia", since: "2026-12-24T10:00:00.000Z", platform: "vinted" });
+    const response = await sell(id);
+    expect(response.status).toBe(409);
+    expect(await errorOf(response)).toContain("Mia");
+    expect(await store.get(id)).toMatchObject({ status: "ready", sale: null });
+  });
+
+  it("can be corrected", async () => {
+    const { id } = await newProduct();
+    await sell(id);
+    expect((await sell(id, { price_cents: 900, date: "2026-04-01", platform: "other" })).status).toBe(200);
+    expect((await store.get(id))!.sale).toMatchObject({ price_cents: 900, sold_at: "2026-04-01T12:00:00.000Z", platform: "other" });
+  });
+
+  it("keeps the time of a sale whose date stays", async () => {
+    const id = await migrated({ price_cents: 500, sold_at: "2025-12-31T22:30:00.000Z" });
+    await sell(id, { date: "2025-12-31" });
+    expect((await store.get(id))!.sale!.sold_at).toBe("2025-12-31T22:30:00.000Z");
+  });
+
+  it("can be corrected without inventing what was never recorded", async () => {
+    const id = await migrated({ price_cents: 500 });
+    expect((await sell(id, { date: null, platform: null, sold_by: null })).status).toBe(200);
+    expect((await store.get(id))!.sale).toEqual({ price_cents: 1250, sold_at: null, platform: null, sold_by: null });
+  });
+
+  it("does not let a recorded part be emptied", async () => {
+    const { id } = await newProduct();
+    await sell(id);
+    for (const part of ["date", "platform", "sold_by"]) expect((await sell(id, { [part]: null })).status).toBe(400);
+  });
+
+  it("leaves a sold product sold when its listing is taken down", async () => {
+    const { id } = await newProduct("published");
+    await store.patchListing(id, "vinted", { status: "published", external_url: "https://x.test/1" });
+    const recorded = await (await sell(id)).json();
+    // The listing stays as it is until the person says it is gone.
+    expect(recorded).toMatchObject({ listings: [{ status: "pending" }, { status: "published" }] });
+    expect((await call("POST", `/api/products/${id}/listings/vinted/taken-down`)).status).toBe(200);
+    expect(await store.get(id)).toMatchObject({
+      status: "sold",
+      sale: { price_cents: 1250 },
+      listings: [{ status: "pending" }, { status: "pending", external_url: null }],
+    });
+  });
+
+  it("keeps a sold product", async () => {
+    const { id } = await newProduct();
+    await sell(id);
+    expect((await call("DELETE", `/api/products/${id}`)).status).toBe(409);
+  });
+
+  it("adds them up for a year, the newest one by default", async () => {
+    await migrated({ price_cents: 500, sold_at: "2024-05-01T12:00:00.000Z" });
+    await migrated({ price_cents: 700 });
+    const { id } = await newProduct("draft", jpegs.slice(0, 1));
+    await sell(id);
+
+    const newest = await (await call("GET", "/api/sales")).json();
+    expect(newest).toMatchObject({
+      years: [2026, 2024],
+      year: 2026,
+      months: [{ month: "2026-03", count: 1, total_cents: 1250 }],
+      year_total_cents: 1250,
+      year_count: 1,
+      sales: [{ id, date: "2026-03-05" }],
+      undated: [{ price_cents: 700 }],
+    });
+    const older = await (await call("GET", "/api/sales?year=2024")).json();
+    expect(older).toMatchObject({ year: 2024, year_total_cents: 500, sales: [{ price_cents: 500 }] });
+    expect(JSON.stringify(newest)).not.toMatch(/signature|files\.test/);
+    expect((await call("GET", "/api/sales?year=last")).status).toBe(400);
+  });
+
+  it("has no year when nothing was sold", async () => {
+    expect(await (await call("GET", "/api/sales")).json()).toMatchObject({ years: [], year: null, sales: [], undated: [] });
   });
 });
