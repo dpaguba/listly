@@ -13,6 +13,8 @@ const api = {
   finishSignIn: vi.fn(),
   markTakenDown: vi.fn(),
   openSignIn: vi.fn(),
+  readUser: vi.fn(),
+  recordSale: vi.fn(),
   publishProduct: vi.fn(),
   refreshCategories: vi.fn(),
   releaseClaim: vi.fn(),
@@ -56,6 +58,7 @@ function product(overrides: Partial<Product> = {}): Product {
     created_at: "",
     updated_at: "",
     sold_at: null,
+    sale: null,
     claim: null,
     publishing: null,
     photos: [],
@@ -112,6 +115,7 @@ beforeEach(() => {
   }
   stored = product();
   api.listProducts.mockResolvedValue([]);
+  api.readUser.mockResolvedValue({ user: "Ben" });
   api.readProduct.mockImplementation(async () => stored);
   api.patchProduct.mockImplementation(async (_id: string, patch: ProductPatch) => (stored = { ...stored, ...patch }));
   api.saveListing.mockImplementation(
@@ -445,10 +449,9 @@ describe("the product screen", () => {
     expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 
-  it("no longer deletes only the photos, and has no Sold button yet", () => {
+  it("no longer deletes only the photos", () => {
     openProduct();
     expect(screen.queryByRole("button", { name: /photos, keep/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Sold" })).not.toBeInTheDocument();
   });
 
   it("says who is publishing it, as far as that is known", () => {
@@ -791,5 +794,82 @@ describe("the appearance setting", () => {
     await user.click(screen.getByRole("button", { name: "Dark" }));
 
     expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+});
+
+describe("selling", () => {
+  const SALE = { price_cents: 1250, sold_at: "2026-03-05T12:00:00.000Z", platform: "vinted", sold_by: "Mia" } as const;
+  const online = (status: "published" | "check", changes: Partial<Product> = {}) => ({
+    ...withListing({ status, external_url: "https://www.kleinanzeigen.de/s-anzeige/1" }),
+    ...changes,
+  });
+  const reminder = () => screen.queryByRole("note", { name: "Take the listing down" });
+
+  it.each(["draft", "ready", "published", "archived"] as const)("is offered for a %s product", (status) => {
+    openProduct(product({ status }));
+    expect(screen.getByRole("button", { name: "Sold" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Edit sale" })).not.toBeInTheDocument();
+  });
+
+  it("is not offered while the product is being published", () => {
+    openProduct(product({ claim: { by: "Mia", since: null, platform: null } }));
+    expect(screen.getByRole("button", { name: "Sold" })).toBeDisabled();
+  });
+
+  it.each(["published", "check"] as const)("records the sale and reminds of a %s listing", async (status) => {
+    openProduct(online(status));
+    api.recordSale.mockImplementation(async () => (stored = { ...stored, status: "sold", sale: SALE }));
+    expect(reminder()).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Sold" }));
+    await userEvent.type(screen.getByLabelText(/^Price you got/), "12,50");
+    await userEvent.click(screen.getByRole("combobox", { name: "Platform" }));
+    await userEvent.click(screen.getByRole("option", { name: "Vinted" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(api.recordSale).toHaveBeenCalledWith("p1", expect.objectContaining({ price_cents: 1250, sold_by: "Ben" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(reminder()).toHaveTextContent("Kleinanzeigen");
+    expect(reminder()).not.toHaveTextContent("Vinted");
+    expect(within(reminder()!).getByRole("link")).toHaveAttribute("href", "https://www.kleinanzeigen.de/s-anzeige/1");
+    expect(hasUnsaved()).toBe(false);
+  });
+
+  it("stops reminding once the listing is taken down", async () => {
+    openProduct(online("published", { status: "sold", sale: SALE }));
+    api.markTakenDown.mockImplementation(async () => (stored = { ...product(), status: "sold", sale: SALE }));
+    await userEvent.click(screen.getByRole("button", { name: "Taken down" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, it is gone" }));
+    await waitFor(() => expect(reminder()).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
+  });
+
+  it("shows the sale of a sold product, which can be edited", async () => {
+    openProduct(product({ status: "sold", sale: SALE }));
+    expect(screen.getByText("Sold for 12,50 € on 5 Mar 2026, Vinted, by Mia.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sold" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit sale" }));
+    await retype(/^Price you got/, "10");
+    api.recordSale.mockImplementation(async () => (stored = { ...stored, sale: { ...SALE, price_cents: 1000 } }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Sold for 10,00 €/)).toBeInTheDocument();
+  });
+
+  it("says what was not recorded", () => {
+    openProduct(product({ status: "sold", sale: { price_cents: null, sold_at: null, platform: null, sold_by: null } }));
+    expect(
+      screen.getByText("Sold for price not recorded on date not recorded, platform not recorded, seller not recorded."),
+    ).toBeInTheDocument();
+  });
+
+  it("warns before an entered sale is left, and not after cancelling", async () => {
+    openProduct();
+    await userEvent.click(screen.getByRole("button", { name: "Sold" }));
+    await userEvent.type(screen.getByLabelText(/^Price you got/), "5");
+    expect(hasUnsaved()).toBe(true);
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(hasUnsaved()).toBe(false);
   });
 });

@@ -12,6 +12,7 @@ const api = {
   promptForProduct: async () => ({ prompt: "Du bist", photo_count: 0 }),
   readSettings: async () => ({ settings: SETTINGS, warning: null, damaged: false }),
   writeSettings: vi.fn(),
+  readSales: async () => ({ years: [], year: null, months: [], year_total_cents: 0, year_count: 0, sales: [], undated: [] }),
 };
 vi.mock("./api", () => ({
   ...api,
@@ -48,6 +49,14 @@ describe("closing the tab", () => {
 
     setUnsaved(true);
     expect(asksBeforeClosing()).toBe(true);
+  });
+});
+
+describe("the navigation", () => {
+  it("leads to the sales", async () => {
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "Sales" }));
+    expect(await screen.findByRole("heading", { name: "Sales" })).toBeInTheDocument();
   });
 });
 
