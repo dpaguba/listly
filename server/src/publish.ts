@@ -13,7 +13,7 @@ import {
 } from "./claim.js";
 import type { ProductEvents } from "./events.js";
 import { PLATFORM_LABELS } from "./labels.js";
-import { messageFor } from "./messages.js";
+import { firstLine, messageFor } from "./messages.js";
 import type { ListingPatch, ListingPlatform, Product, ProductStore } from "./model.js";
 import type { OneAtATime } from "./one-at-a-time.js";
 import type { PhotoCache } from "./photo-cache.js";
@@ -343,9 +343,4 @@ function personsTurn(name: string, { notes, missing, category }: Filled): string
   if (category) parts.push(`${category} Change it there and check the fields below it.`);
   if (missing.length > 0) parts.push(`${name} still requires: ${missing.join(", ")}.`);
   return [...parts, ...notes].join(" ");
-}
-
-/** Playwright adds its call log and colour codes below the first line. */
-function firstLine(error: Error): string {
-  return messageFor(error).split("\n")[0]!.replace(/\u001b\[\d+m/g, "").trim();
 }

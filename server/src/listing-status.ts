@@ -1,4 +1,5 @@
-// What a person says about a listing after having looked at the platform.
+// What becomes of a listing outside of publishing: a person looked at the platform, or its ad was deleted.
+import { adIdOf } from "./browser/delete-all.js";
 import { isOffline, listingOf, RefusedError } from "./claim.js";
 import { PLATFORM_LABELS } from "./labels.js";
 import type { ListingPatch, ListingPlatform, Product, ProductPatch, ProductStore } from "./model.js";
@@ -28,6 +29,16 @@ export function takenDown(store: ProductStore, product: Product, platform: Listi
   }
   refuseClaimed(product, platform);
   return notListed(store, product, platform);
+}
+
+/** Listly deleted this Kleinanzeigen ad. The product may have changed since it was matched. */
+export async function adDeleted(store: ProductStore, productId: string, adId: string): Promise<void> {
+  const product = await store.get(productId);
+  if (!product || product.status === "sold") return;
+  const linked = adIdOf(listingOf(product, "kleinanzeigen").external_url);
+  if (linked && linked !== adId) return;
+  refuseClaimed(product, "kleinanzeigen");
+  await notListed(store, product, "kleinanzeigen");
 }
 
 function notListed(store: ProductStore, product: Product, platform: ListingPlatform): Promise<Product> {

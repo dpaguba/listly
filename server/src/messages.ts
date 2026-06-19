@@ -4,3 +4,8 @@ export function messageFor(error: Error): string {
   // Notion can quote a photo URL, and its query is a signature that gives access.
   return error.message.replace(/(https?:\/\/[^\s"'`?]+)\?[^\s"'`]*/g, "$1");
 }
+
+/** Playwright adds its call log and colour codes below the first line. */
+export function firstLine(error: Error): string {
+  return messageFor(error).split("\n")[0]!.replace(/\u001b\[\d+m/g, "").trim();
+}
