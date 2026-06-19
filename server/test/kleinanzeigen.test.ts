@@ -219,7 +219,8 @@ it("never repeats a postal code in an error", async () => {
 
 it("asks to sign in when Kleinanzeigen shows its login page", async () => {
   await page.route(`${HOME}${START}`, (route) =>
-    route.fulfill({ status: 302, headers: { Location: `${HOME}/m-einloggen.html` } }),
+    // The browser follows a real redirect without asking the test.
+    route.fulfill({ contentType: "text/html", body: "<script>location.href = '/m-einloggen.html'</script>" }),
   );
   await page.route("**/m-einloggen.html", (route) => route.fulfill({ contentType: "text/html", body: "Anmelden" }));
   await expect(fill()).rejects.toThrow("Sign in to Kleinanzeigen in Settings first");

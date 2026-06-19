@@ -110,7 +110,8 @@ it.each([
 
 it("asks to sign in when Vinted leads away from the form", async () => {
   await page.route(`${HOME}/items/new`, (route) =>
-    route.fulfill({ status: 302, headers: { Location: `${HOME}/member/signup/select_type` } }),
+    // The browser follows a real redirect without asking the test.
+    route.fulfill({ contentType: "text/html", body: "<script>location.href = '/member/signup/select_type'</script>" }),
   );
   await page.route("**/member/signup/**", (route) => route.fulfill({ contentType: "text/html", body: "Anmelden" }));
   await expect(fill()).rejects.toThrow("Sign in to Vinted in Settings first");
