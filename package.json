@@ -12,7 +12,8 @@
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "setup:notion": "npm run setup:notion -w server --",
-    "migrate": "npm run migrate -w server --"
+    "migrate": "npm run migrate -w server --",
+    "delete:ka": "npm run delete:ka -w server --"
   },
   "engines": {
     "node": ">=22.13"
