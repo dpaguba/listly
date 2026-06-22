@@ -5,6 +5,7 @@ import { createApp } from "./app.js";
 import { createBrowser } from "./browser/context.js";
 import { createSessions } from "./browser/sessions.js";
 import { DIRS, loadConfig, SETTINGS_FILE } from "./config.js";
+import { createDeletion } from "./deletion.js";
 import { createProductEvents } from "./events.js";
 import { messageFor } from "./messages.js";
 import { checkSchema } from "./notion/check-schema.js";
@@ -31,6 +32,7 @@ async function main(dev: boolean): Promise<void> {
   const browser = createBrowser({ profilesDir: DIRS.browserProfiles });
   const work = new OneAtATime();
   const publisher = createPublisher({ store, photoCache, settings, browser, events, user, work });
+  const deletion = createDeletion({ store, browser, work, events });
   const app = createApp({
     store,
     photoCache,
@@ -38,6 +40,7 @@ async function main(dev: boolean): Promise<void> {
     settings,
     publisher,
     sessions: createSessions({ browser, work, categoriesDir: DIRS.categories }),
+    deletion,
     events,
     openFolder: open,
     dirs: dev ? { ...DIRS, frontend: null } : DIRS,
@@ -70,7 +73,9 @@ async function main(dev: boolean): Promise<void> {
     process.once(signal, () => {
       server.close();
       if ("closeAllConnections" in server) server.closeAllConnections();
-      publisher.stop().catch((error: Error) => console.error(messageFor(error)));
+      if (deletion.state().phase === "running") console.log("An ad that is being deleted is finished first.");
+      const stop = deletion.shutdown().then(() => publisher.stop());
+      stop.catch((error: Error) => console.error(messageFor(error)));
     });
   }
 }

@@ -7,6 +7,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Sessions } from "./browser/sessions.js";
 import { RefusedError } from "./claim.js";
+import type { Deletion, DeletionState } from "./deletion.js";
 import type { ProductEvents } from "./events.js";
 import { resolveCheck, takenDown } from "./listing-status.js";
 import { messageFor } from "./messages.js";
@@ -35,6 +36,7 @@ export interface AppDeps {
   settings: SettingsStore;
   publisher: Publisher;
   sessions: Sessions;
+  deletion: Deletion;
   events: ProductEvents;
   /** Shows a folder in the Finder or the Explorer. */
   openFolder(folder: string): Promise<unknown>;
@@ -52,11 +54,12 @@ const ProductChangeSchema = ProductPatchSchema.extend({ status: z.enum(["draft",
 /** The rest of a listing is the result of publishing. */
 const ListingChangeSchema = ListingPatchSchema.omit({ status: true, external_url: true, posted_at: true }).strict();
 const ResolveSchema = z.object({ online: z.boolean() }).strict();
+const DeletionStartSchema = z.object({ count: z.number(), ad_ids: z.array(z.string()) }).strict();
 const DraftRequestSchema = z.object({ json: z.string() });
 const YearSchema = z.string().regex(/^\d{4}$/).transform(Number).optional();
 
 export function createApp(deps: AppDeps): Hono {
-  const { store, events, publisher, sessions } = deps;
+  const { store, events, publisher, sessions, deletion } = deps;
   const app = new Hono();
 
   /** Products as last read. The photo route uses them, so that a page full of photos does not
@@ -261,6 +264,28 @@ export function createApp(deps: AppDeps): Hono {
 
   app.post("/api/categories/:platform", async (c) => c.json({ count: await sessions.refreshCategories(platformOf(c)) }));
 
+  // How the deletion goes on is told through the events.
+  app.post("/api/kleinanzeigen/deletion/list", async (c) => {
+    await deletion.load();
+    return c.json({ started: true }, 202);
+  });
+
+  app.post("/api/kleinanzeigen/deletion/start", async (c) => {
+    const { count, ad_ids } = check(DeletionStartSchema, await readJson(c));
+    await deletion.start(count, ad_ids);
+    return c.json({ started: true }, 202);
+  });
+
+  app.post("/api/kleinanzeigen/deletion/stop", (c) => {
+    deletion.stop();
+    return c.body(null, 204);
+  });
+
+  app.post("/api/kleinanzeigen/deletion/dismiss", (c) => {
+    deletion.dismiss();
+    return c.body(null, 204);
+  });
+
   app.post("/api/products/:id/open-folder", async (c) => {
     const product = await read(c.req.param("id"));
     if (product.photos.length === 0) throw fail(409, "This product has no photos");
@@ -280,11 +305,19 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {
       await new Promise<void>((resolve) => {
-        const unsubscribe = events.subscribe((productId) => {
-          void stream.writeSSE({ data: JSON.stringify({ productId }) });
-        });
+        const sendDeletion = (state: DeletionState) => {
+          void stream.writeSSE({ event: "deletion", data: JSON.stringify(state) });
+        };
+        // A page that was reloaded has to find a running deletion again.
+        sendDeletion(deletion.state());
+        const subscriptions = [
+          deletion.subscribe(sendDeletion),
+          events.subscribe((productId) => {
+            void stream.writeSSE({ data: JSON.stringify({ productId }) });
+          }),
+        ];
         stream.onAbort(() => {
-          unsubscribe();
+          for (const unsubscribe of subscriptions) unsubscribe();
           resolve();
         });
       });
