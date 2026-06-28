@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { finishSignIn, messageOf, openSignIn, readSettings, refreshCategories, writeSettings } from "../api";
+import { finishSignIn, loadAccountAds, messageOf, openSignIn, readSettings, refreshCategories, writeSettings } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextField } from "../components/Field";
 import { pendingSaves, setUnsaved, track } from "../pending";
@@ -94,6 +94,12 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
     withPlatform(async () => {
       const { count } = await refreshCategories(platform);
       return `Saved ${count} categories of ${PLATFORM_LABELS[platform]}. New prompts contain them.`;
+    });
+
+  const showAds = () =>
+    withPlatform(async () => {
+      await loadAccountAds();
+      return "The ads are listed at the top of the page as soon as they are read.";
     });
 
   if (!settings) {
@@ -191,6 +197,15 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           </div>
         </div>
       ))}
+
+      <h2>Delete all Kleinanzeigen ads</h2>
+      <p className="muted">
+        Clears the whole shared account, also of ads that were not created with Listly. First you see the full list,
+        and nothing is deleted before you type the number of ads. Products, texts and photos stay in Listly.
+      </p>
+      <button className="danger" onClick={showAds} disabled={atWork}>
+        Show all ads
+      </button>
     </>
   );
 }

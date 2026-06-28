@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 
-import { messageOf, readProduct } from "./api";
+import { messageOf, readProduct, watchDeletion } from "./api";
 import { Banner, type BannerMessage } from "./components/Banner";
+import { DeleteAllDialog } from "./components/DeleteAllDialog";
 import { Onboarding } from "./components/Onboarding";
 import { forgetOnboarding, onboardingDone } from "./onboarding";
 import { hasUnsaved, leaveQuestion, pendingSaves, whenIdle } from "./pending";
@@ -11,7 +12,7 @@ import { NewProduct } from "./screens/New";
 import { ProductScreen } from "./screens/Product";
 import { Sales } from "./screens/Sales";
 import { SettingsScreen } from "./screens/Settings";
-import type { Product } from "./types";
+import type { DeletionState, Product } from "./types";
 
 type View =
   | { screen: "list" }
@@ -25,7 +26,11 @@ export function App() {
   const [view, setView] = useState<View>({ screen: "list" });
   const [product, setProduct] = useState<Product | null>(null);
   const [message, setMessage] = useState<BannerMessage>(null);
+  /** Shown on every screen, as it goes on whatever the person does meanwhile. */
+  const [deletion, setDeletion] = useState<DeletionState>({ phase: "idle", error: null });
   const [walkthrough, setWalkthrough] = useState(() => !onboardingDone());
+
+  useEffect(() => watchDeletion(setDeletion), []);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -100,6 +105,8 @@ export function App() {
 
       <main className="container">
         <Banner message={message} onDismiss={() => setMessage(null)} />
+
+        <DeleteAllDialog state={deletion} />
 
         {view.screen === "list" && (
           <List onOpen={(id) => go({ screen: "product", id })} />

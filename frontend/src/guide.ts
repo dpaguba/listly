@@ -115,4 +115,11 @@ export const GUIDE_NOTES: GuideNote[] = [
       "Sold products stay as your record of sales, and a product that is or may be online has to be taken down first.",
     ],
   },
+  {
+    title: "Clearing the Kleinanzeigen account",
+    body: [
+      "Show all ads in Settings lists everything in the shared account. After you type the number of ads, Listly deletes them one by one and stops at the first problem. It cannot be undone, so tell the other person first.",
+      "The products stay and can be published again. If Listly found no product for an ad, press Taken down on its page yourself.",
+    ],
+  },
 ];

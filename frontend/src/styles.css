@@ -596,6 +596,46 @@ button.card:hover:not(:disabled) {
   padding-left: 20px;
 }
 
+.delete-all {
+  border-color: var(--danger);
+  outline: none;
+}
+.delete-all h2 {
+  margin-top: 0;
+}
+.delete-all .row {
+  margin-top: 20px;
+}
+.delete-all progress {
+  width: 100%;
+  accent-color: var(--danger);
+}
+.ad-list {
+  max-height: 360px;
+  margin: 20px 0;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.ad-list table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ad-list th,
+.ad-list td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.ad-list th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 14px;
+}
+.ad-list tr:last-child td {
+  border-bottom: none;
+}
+
 .sales-total {
   display: flex;
   align-items: baseline;

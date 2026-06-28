@@ -1,4 +1,5 @@
 import type {
+  DeletionState,
   ListingPatch,
   ListingPlatform,
   Photo,
@@ -132,6 +133,25 @@ export function refreshCategories(platform: ListingPlatform): Promise<{ count: n
   return request("POST", `/categories/${platform}`);
 }
 
+/** Reads all ads of the Kleinanzeigen account. They come through `watchDeletion`. */
+export function loadAccountAds(): Promise<unknown> {
+  return request("POST", "/kleinanzeigen/deletion/list");
+}
+
+/** Deletes these ads for good, if the typed number is right and the account still has exactly them. */
+export function deleteAccountAds(count: number, adIds: string[]): Promise<unknown> {
+  return request("POST", "/kleinanzeigen/deletion/start", { count, ad_ids: adIds });
+}
+
+export function stopDeletion(): Promise<void> {
+  return request("POST", "/kleinanzeigen/deletion/stop");
+}
+
+/** Closes the list or the result. */
+export function dismissDeletion(): Promise<void> {
+  return request("POST", "/kleinanzeigen/deletion/dismiss");
+}
+
 export function openPhotoFolder(id: string): Promise<{ folder: string }> {
   return request("POST", `/products/${id}/open-folder`);
 }
@@ -144,17 +164,52 @@ export function writeSettings(settings: Settings): Promise<SettingsAnswer> {
   return request("PUT", "/settings", settings);
 }
 
+/** All watchers share one connection, because a browser allows only a few to one server. */
+let connection: { source: EventSource; watchers: number } | null = null;
+
+function connect(): { source: EventSource; disconnect: () => void } {
+  const shared = (connection ??= { source: new EventSource("/api/events"), watchers: 0 });
+  shared.watchers += 1;
+  return {
+    source: shared.source,
+    disconnect() {
+      shared.watchers -= 1;
+      if (shared.watchers > 0) return;
+      shared.source.close();
+      if (connection === shared) connection = null;
+    },
+  };
+}
+
 /** Calls back whenever the server on this computer has changed a product, and with null when any
  * may have changed because the connection was lost for a while. Returns how to stop. */
 export function watchProducts(onChange: (productId: string | null) => void): () => void {
-  const source = new EventSource("/api/events");
-  let opened = false;
-  source.onopen = () => {
+  const { source, disconnect } = connect();
+  let opened = source.readyState === source.OPEN;
+  const onOpen = () => {
     if (opened) onChange(null);
     opened = true;
   };
-  source.onmessage = (event) => onChange((JSON.parse(event.data) as { productId: string }).productId);
-  return () => source.close();
+  const onMessage = ({ data }: MessageEvent<string>) => onChange((JSON.parse(data) as { productId: string }).productId);
+  source.addEventListener("open", onOpen);
+  source.addEventListener("message", onMessage);
+  return () => {
+    source.removeEventListener("open", onOpen);
+    source.removeEventListener("message", onMessage);
+    disconnect();
+  };
+}
+
+/** Calls back with the state of the deletion on every connection and on every step. Has to start
+ * together with the page, as the server sends the first state only once. Returns how to stop. */
+export function watchDeletion(onChange: (state: DeletionState) => void): () => void {
+  const { source, disconnect } = connect();
+  const onDeletion = ({ data }: MessageEvent<string>) => onChange(JSON.parse(data) as DeletionState);
+  source.addEventListener("deletion", onDeletion);
+  return () => {
+    source.removeEventListener("deletion", onDeletion);
+    disconnect();
+  };
 }
 
 export function messageOf(error: unknown): string {

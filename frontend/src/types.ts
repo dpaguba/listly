@@ -105,6 +105,32 @@ export interface Product {
   listings: Listing[];
 }
 
+/** An ad in the Kleinanzeigen account, with the product it belongs to. */
+export interface AccountAd {
+  adId: string;
+  title: string;
+  /** For example "online", as a text for the person. */
+  state: string;
+  product: Pick<Product, "id" | "title" | "status"> | null;
+}
+
+/** How far the deletion of all Kleinanzeigen ads is. The server keeps it. */
+export type DeletionState =
+  | { phase: "idle"; error: string | null }
+  | { phase: "listing" }
+  /** `changed`: it replaces the list that was confirmed, because the account changed. */
+  | { phase: "listed"; ads: AccountAd[]; changed: boolean }
+  | { phase: "running"; total: number; deleted: number; stopping: boolean }
+  | {
+      phase: "finished";
+      total: number;
+      deleted: AccountAd[];
+      failed: { ad: AccountAd; error: string } | null;
+      stopped: boolean;
+      /** Why it ended before the first ad. */
+      error: string | null;
+    };
+
 export type ProductPatch = Partial<
   Pick<
     Product,
