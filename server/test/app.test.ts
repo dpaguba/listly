@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { createApp } from "../src/app.js";
 import type { Sessions } from "../src/browser/sessions.js";
 import { RefusedError } from "../src/claim.js";
+import type { Deletion, DeletionState } from "../src/deletion.js";
 import { createProductEvents } from "../src/events.js";
 import { ProductStatusSchema, type ListingStatus, type ProductStatus } from "../src/model.js";
 import { RequestQueue } from "../src/notion/queue.js";
@@ -48,6 +49,21 @@ const sessions = {
   finishSignIn: vi.fn<Sessions["finishSignIn"]>(async () => {}),
   refreshCategories: vi.fn<Sessions["refreshCategories"]>(async () => 12),
 };
+let deletionState: DeletionState;
+let deletionChanged: (state: DeletionState) => void;
+const deletion = {
+  state: () => deletionState,
+  subscribe: (listener: (state: DeletionState) => void) => {
+    deletionChanged = listener;
+    return () => {};
+  },
+  load: vi.fn<Deletion["load"]>(async () => {}),
+  start: vi.fn<Deletion["start"]>(async () => {}),
+  stop: vi.fn<Deletion["stop"]>(),
+  dismiss: vi.fn<Deletion["dismiss"]>(),
+  finished: async () => {},
+  shutdown: async () => {},
+};
 const openFolder = vi.fn(async (_folder: string) => {});
 const download = vi.fn(async (url: string) => new Response(new Uint8Array(notion.download(url)!)));
 
@@ -62,6 +78,7 @@ function startApp() {
     settings: createSettings(path.join(dir, "settings.json")),
     publisher,
     sessions,
+    deletion,
     events: createProductEvents(),
     openFolder,
     dirs: { categories: path.join(dir, "categories"), photoFolders: path.join(dir, "folders"), frontend: path.join(dir, "dist") },
@@ -73,6 +90,7 @@ function startApp() {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  deletionState = { phase: "idle", error: null };
   dir = await mkdtemp(path.join(tmpdir(), "listly-app-"));
   await mkdir(path.join(dir, "dist"));
   await writeFile(path.join(dir, "dist", "index.html"), "<title>Listly</title>");
@@ -484,6 +502,8 @@ describe("events", () => {
     expect(response.headers.get("Content-Type")).toContain("text/event-stream");
     const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
     const next = async () => JSON.parse((await reader.read()).value!.replace(/^data: /, "")) as { productId: string };
+    // The state of the deletion comes first.
+    await reader.read();
 
     const created = (await (await call("POST", "/api/products", { body: form(jpegs) })).json()) as { id: string };
     expect(await next()).toEqual({ productId: created.id });
@@ -499,6 +519,58 @@ describe("events", () => {
       expect((await call(method, target, options)).ok).toBe(true);
       expect(await next()).toEqual({ productId: created.id });
     }
+    await reader.cancel();
+  });
+});
+
+describe("deleting all Kleinanzeigen ads", () => {
+  const url = "/api/kleinanzeigen/deletion";
+
+  it("reads the list and starts with what was typed and shown", async () => {
+    expect((await call("POST", `${url}/list`)).status).toBe(202);
+    expect(deletion.load).toHaveBeenCalledOnce();
+    expect((await call("POST", `${url}/start`, { json: { count: 2, ad_ids: ["11", "22"] } })).status).toBe(202);
+    expect(deletion.start).toHaveBeenCalledExactlyOnceWith(2, ["11", "22"]);
+  });
+
+  it("stops and forgets the result", async () => {
+    expect((await call("POST", `${url}/stop`)).status).toBe(204);
+    expect(deletion.stop).toHaveBeenCalledOnce();
+    expect((await call("POST", `${url}/dismiss`)).status).toBe(204);
+    expect(deletion.dismiss).toHaveBeenCalledOnce();
+  });
+
+  it("answers a refusal with 409 and its reason", async () => {
+    deletion.load.mockRejectedValueOnce(new RefusedError("Listly is still publishing a product. Finish that first."));
+    const refused = await call("POST", `${url}/list`);
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toContain("still publishing");
+    deletion.stop.mockImplementationOnce(() => {
+      throw new RefusedError("Nothing is being deleted right now.");
+    });
+    expect((await call("POST", `${url}/stop`)).status).toBe(409);
+  });
+
+  it.each([{}, { count: "2", ad_ids: ["11"] }, { count: 1 }, { count: 1, ad_ids: [11] }])("does not start with %j", async (json) => {
+    expect((await call("POST", `${url}/start`, { json })).status).toBe(400);
+    expect(deletion.start).not.toHaveBeenCalled();
+  });
+
+  it.each<Record<string, string | null>>([{ Origin: "https://evil.test" }, { Origin: null }, { Host: "evil.test" }])("is not for other sites: %j", async (headers) => {
+    for (const action of ["list", "start", "stop", "dismiss"]) {
+      const json = action === "start" ? { count: 1, ad_ids: ["11"] } : undefined;
+      expect((await call("POST", `${url}/${action}`, { json, headers })).status).toBe(403);
+    }
+    for (const action of ["load", "start", "stop", "dismiss"] as const) expect(deletion[action]).not.toHaveBeenCalled();
+  });
+
+  it("tells a page that opens how far it is, and then every step", async () => {
+    deletionState = { phase: "running", total: 12, deleted: 3, stopping: false };
+    const reader = (await call("GET", "/api/events")).body!.pipeThrough(new TextDecoderStream()).getReader();
+    const next = async () => (await reader.read()).value!;
+    expect(await next()).toBe(`event: deletion\ndata: ${JSON.stringify(deletionState)}\n\n`);
+    deletionChanged({ ...deletionState, deleted: 4 });
+    expect(await next()).toContain('"deleted":4');
     await reader.cancel();
   });
 });

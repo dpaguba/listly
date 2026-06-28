@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!-- "Meine Anzeigen", December 2026. The frame is cut from the live page. The cards and the question
+     come from its scripts (my-ads-frontend, delete-celebration-frontend), because the account had no
+     ads. The script below does what those scripts do. -->
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Meine Anzeigen | kleinanzeigen.de</title>
+  </head>
+  <body>
+    <main id="main">
+      <div id="tab-panel-ADS" data-testid="tab-panel-ads" role="tabpanel">
+        <section data-testid="page-container"><h2 id="my-ads-header">Meine Anzeigen</h2></section>
+        <div role="tabpanel" id="tab-panel-all">
+          <ul id="my-manageitems-adlist"></ul>
+        </div>
+      </div>
+      <div id="delete-celebration"></div>
+    </main>
+
+    <template id="card">
+      <li data-testid="ad-card">
+        <h3><a href="#"><span class="sr-only">Anzeige </span><span class="title"></span></a></h3>
+        <footer>
+          <ul>
+            <li><a href="#">Bearbeiten</a></li>
+            <li><button type="button"><span>Reservieren</span></button></li>
+            <li><button type="button" class="delete"><span>Löschen</span></button></li>
+            <li><button type="button"><span>Verlängern</span></button></li>
+            <li><button type="button"><span>Mehr</span></button></li>
+          </ul>
+        </footer>
+      </li>
+    </template>
+
+    <template id="question">
+      <div data-testid="modal-backdrop" aria-hidden="true"></div>
+      <dialog open aria-modal="true" aria-labelledby="delete-container-title">
+        <header>
+          <h2 id="delete-container-title">Anzeige löschen</h2>
+          <button type="button" aria-label="Schließen" class="cancel"><svg width="24" height="24"></svg></button>
+        </header>
+        <div data-testid="scrollable-content" role="region" aria-label="Anzeige löschen Inhalt" tabindex="0">Bist du sicher, dass du die Anzeige löschen möchtest?</div>
+        <footer>
+          <button type="button" class="cancel"><span>Abbrechen</span></button>
+          <button type="button" id="delete-celebration-sbmt"><span>Ja, Anzeige löschen</span></button>
+        </footer>
+      </dialog>
+    </template>
+
+    <script>
+      const copy = (id) => document.getElementById(id).content.cloneNode(true);
+      const place = document.getElementById("delete-celebration");
+
+      function ask(adId) {
+        place.replaceChildren(copy("question"));
+        for (const button of place.querySelectorAll(".cancel")) button.onclick = () => place.replaceChildren();
+        document.getElementById("delete-celebration-sbmt").onclick = async () => {
+          const response = await fetch(`/m-anzeigen-loeschen.json?ids=${adId}`, { method: "POST" });
+          if (response.ok) window.location.href = "/m-meine-anzeigen.html?actMsg=DEL_MSG";
+        };
+      }
+
+      const page = new URLSearchParams(location.search).get("pageNumber") ?? 1;
+      fetch(`/m-meine-anzeigen-verwalten.json?pageNum=${page}&sort=DEFAULT`)
+        .then((response) => response.json())
+        .catch(() => ({ ads: [] }))
+        .then(({ ads }) => {
+          const list = document.getElementById("my-manageitems-adlist");
+          for (const ad of ads) {
+            const card = copy("card");
+            card.firstElementChild.dataset.adid = ad.id;
+            card.querySelector(".title").textContent = ad.title;
+            if (ad.state === "sold") card.querySelector("footer").remove();
+            else card.querySelector(".delete").onclick = () => ask(ad.id);
+            list.append(card);
+          }
+        });
+    </script>
+  </body>
+</html>

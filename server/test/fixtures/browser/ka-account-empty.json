@@ -1,0 +1,20 @@
+{
+  "success": [],
+  "error": [],
+  "ads": [],
+  "paging": {
+    "pageNum": 1,
+    "pageSize": 25,
+    "numFound": 0,
+    "last": 1,
+    "lastUncapped": 1,
+    "display": [
+      1
+    ]
+  },
+  "adStateCounts": {
+    "TOTAL": 0,
+    "PAUSED": 0,
+    "ACTIVE": 0
+  }
+}
