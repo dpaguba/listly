@@ -2,6 +2,8 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
+import type { DeletionState } from "./types";
+
 const SETTINGS = { seller_postal_code: null, seller_city: null, stop_before_submit: false, direct_buy: false };
 const PRODUCT = { id: "p1", title: "Lamp", status: "draft", price_cents: null, claim: null, publishing: null, photos: [], listings: [] };
 
@@ -14,9 +16,14 @@ const api = {
   writeSettings: vi.fn(),
   readSales: async () => ({ years: [], year: null, months: [], year_total_cents: 0, year_count: 0, sales: [], undated: [] }),
 };
+let deletionChanged: (state: DeletionState) => void;
 vi.mock("./api", () => ({
   ...api,
   watchProducts: () => () => {},
+  watchDeletion: (listener: typeof deletionChanged) => {
+    deletionChanged = listener;
+    return () => {};
+  },
   messageOf: (error: unknown) => String(error),
 }));
 
@@ -57,6 +64,18 @@ describe("the navigation", () => {
     render(<App />);
     await userEvent.click(screen.getByRole("button", { name: "Sales" }));
     expect(await screen.findByRole("heading", { name: "Sales" })).toBeInTheDocument();
+  });
+});
+
+describe("a running deletion", () => {
+  it("is shown on every screen, also after a reload", async () => {
+    render(<App />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    act(() => deletionChanged({ phase: "running", total: 12, deleted: 3, stopping: false }));
+    expect(screen.getByRole("dialog", { name: "Delete all Kleinanzeigen ads" })).toHaveTextContent("3 of 12 deleted");
+    await userEvent.click(screen.getByRole("button", { name: "Sales" }));
+    act(() => deletionChanged({ phase: "running", total: 12, deleted: 4, stopping: false }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("4 of 12 deleted");
   });
 });
 

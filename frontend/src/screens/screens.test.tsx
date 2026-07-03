@@ -11,6 +11,7 @@ const api = {
   applyClaudeDraft: vi.fn(),
   confirmListing: vi.fn(),
   finishSignIn: vi.fn(),
+  loadAccountAds: vi.fn(),
   markTakenDown: vi.fn(),
   openSignIn: vi.fn(),
   readUser: vi.fn(),
@@ -741,6 +742,17 @@ describe("the settings", () => {
       expect(await screen.findByRole("status")).toHaveTextContent("3368");
       expect(refresh).toBeEnabled();
     });
+  });
+
+  it("asks for the list of all Kleinanzeigen ads, and says why that is refused", async () => {
+    render(<SettingsScreen onBack={vi.fn()} />);
+    const show = await screen.findByRole("button", { name: "Show all ads" });
+    await userEvent.click(show);
+    expect(api.loadAccountAds).toHaveBeenCalledOnce();
+    expect(await screen.findByRole("status")).toHaveTextContent(/top of the page/);
+    api.loadAccountAds.mockRejectedValueOnce(new Error("This product is being published by Mia."));
+    await userEvent.click(show);
+    expect(await screen.findByRole("alert")).toHaveTextContent("published by Mia");
   });
 
   it("does not wipe a field typed in while another one is being saved", async () => {

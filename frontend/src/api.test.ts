@@ -67,6 +67,10 @@ describe("the API layer", () => {
       [() => api.openSignIn("vinted"), "POST", "/api/login/vinted/open"],
       [() => api.finishSignIn("vinted"), "POST", "/api/login/vinted/done"],
       [() => api.refreshCategories("vinted"), "POST", "/api/categories/vinted"],
+      [() => api.loadAccountAds(), "POST", "/api/kleinanzeigen/deletion/list"],
+      [() => api.deleteAccountAds(1, ["11"]), "POST", "/api/kleinanzeigen/deletion/start", '{"count":1,"ad_ids":["11"]}'],
+      [() => api.stopDeletion(), "POST", "/api/kleinanzeigen/deletion/stop"],
+      [() => api.dismissDeletion(), "POST", "/api/kleinanzeigen/deletion/dismiss"],
     ];
     for (const [send, method, url, body] of calls) {
       answer({});
@@ -92,32 +96,71 @@ describe("the API layer", () => {
 });
 
 describe("watching for changes", () => {
+  /** An EventSource that the test sends events through. */
+  class FakeSource extends EventTarget {
+    static all: FakeSource[] = [];
+    readonly OPEN = 1;
+    readyState = 0;
+    close = vi.fn();
+    constructor(readonly url: string) {
+      super();
+      FakeSource.all.push(this);
+    }
+    open() {
+      this.readyState = 1;
+      this.dispatchEvent(new Event("open"));
+    }
+    send(type: string, data: unknown) {
+      this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) }));
+    }
+  }
+
+  beforeEach(() => {
+    FakeSource.all = [];
+    vi.stubGlobal("EventSource", FakeSource);
+  });
+
   it("passes on the product that changed, until it is stopped", () => {
-    const sources: { url: string; onopen?: () => void; onmessage?: (event: { data: string }) => void; close: () => void }[] = [];
-    vi.stubGlobal(
-      "EventSource",
-      class {
-        onopen?: () => void;
-        onmessage?: (event: { data: string }) => void;
-        close = vi.fn();
-        constructor(public url: string) {
-          sources.push(this);
-        }
-      },
-    );
     const onChange = vi.fn();
     const stop = api.watchProducts(onChange);
-    expect(sources[0]!.url).toBe("/api/events");
-    sources[0]!.onmessage!({ data: '{"productId":"p1"}' });
+    const source = FakeSource.all[0]!;
+    expect(source.url).toBe("/api/events");
+    source.send("message", { productId: "p1" });
     expect(onChange).toHaveBeenCalledExactlyOnceWith("p1");
     // Events sent while the connection was down are lost, so everything may have changed.
-    sources[0]!.onopen!();
+    source.open();
     expect(onChange).toHaveBeenCalledTimes(1);
-    sources[0]!.onopen!();
+    source.open();
     expect(onChange).toHaveBeenLastCalledWith(null);
     expect(onChange).toHaveBeenCalledTimes(2);
     stop();
-    expect(sources[0]!.close).toHaveBeenCalled();
+    expect(source.close).toHaveBeenCalled();
+    source.send("message", { productId: "p1" });
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares one connection between the products and the deletion", () => {
+    const onDeletion = vi.fn();
+    const onChange = vi.fn();
+    const stopDeletion = api.watchDeletion(onDeletion);
+    const source = FakeSource.all[0]!;
+    source.open();
+    const stopProducts = api.watchProducts(onChange);
+    expect(FakeSource.all).toHaveLength(1);
+
+    source.send("deletion", { phase: "listing" });
+    expect(onDeletion).toHaveBeenCalledExactlyOnceWith({ phase: "listing" });
+    expect(onChange).not.toHaveBeenCalled();
+    // It joined an open connection, so the next opening is already a new one.
+    source.open();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
+
+    stopProducts();
+    expect(source.close).not.toHaveBeenCalled();
+    stopDeletion();
+    expect(source.close).toHaveBeenCalledOnce();
+    api.watchProducts(onChange)();
+    expect(FakeSource.all).toHaveLength(2);
   });
 });
 
