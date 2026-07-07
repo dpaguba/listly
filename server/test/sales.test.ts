@@ -36,6 +36,25 @@ describe("the calendar", () => {
   });
 });
 
+describe("a date typed wrongly into Notion", () => {
+  it.each(["0025-03-05T12:00:00.000Z", "1999-12-30", "+010000-01-01T00:00:00.000Z", "soon"])(
+    "leaves the sale without one: %s",
+    (sold_at) => {
+      const products = [sold("a", { sold_at }), sold("b", {})];
+      expect(salesOf(products).map(({ id, date }) => [id, date])).toEqual([
+        ["b", "2026-03-05"],
+        ["a", null],
+      ]);
+      expect(yearsOf(products)).toEqual([2026]);
+      expect(summarize(products)).toMatchObject({ year_count: 1 });
+    },
+  );
+
+  it("starts with the year 2000", () => {
+    expect(yearsOf([sold("a", { sold_at: "1999-12-31T23:30:00.000Z" })])).toEqual([2000]);
+  });
+});
+
 describe("totals", () => {
   it("add up what was really paid, not what was asked", () => {
     const products = [

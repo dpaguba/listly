@@ -706,7 +706,7 @@ describe("the platforms", () => {
 });
 
 describe("sales", () => {
-  const SALE = { price_cents: 1250, date: "2026-03-05", platform: "vinted", sold_by: "Mia" };
+  const SALE = { edit: false, price_cents: 1250, date: "2026-03-05", platform: "vinted", sold_by: "Mia" };
   const sell = (id: string, changes: object = {}) => call("POST", `/api/products/${id}/sale`, { json: { ...SALE, ...changes } });
   /** A sale as the migration left it. */
   const migrated = async (sale: object) =>
@@ -754,6 +754,7 @@ describe("sales", () => {
     { platform: null },
     { sold_by: "  " },
     { sold_by: null },
+    { edit: undefined },
   ])("refuses %j and writes nothing", async (changes) => {
     const { id } = await newProduct();
     expect((await sell(id, changes)).status).toBe(400);
@@ -769,29 +770,64 @@ describe("sales", () => {
     expect(await store.get(id)).toMatchObject({ status: "ready", sale: null });
   });
 
+  it.each(["0025-03-05", "1999-12-31"])("refuses the day %s, before 2000", async (date) => {
+    const { id } = await newProduct();
+    const response = await sell(id, { date });
+    expect(response.status).toBe(400);
+    expect(await errorOf(response)).toBe("The date of the sale cannot be before 2000. Check the year.");
+    expect(notion.count("pages.update")).toBe(0);
+  });
+
+  it("does not let a second new sale replace the first", async () => {
+    const { id } = await newProduct();
+    await sell(id);
+    const writes = notion.count("pages.update");
+    const response = await sell(id, { price_cents: 100, sold_by: "Ben" });
+    expect(response.status).toBe(409);
+    expect(await errorOf(response)).toBe(
+      "Mia has already recorded this product as sold on 5 Mar 2026 for 12,50 €. To change that, press Cancel and use Edit sale.",
+    );
+    expect(notion.count("pages.update")).toBe(writes);
+  });
+
+  it("says as much as it knows about the first sale", async () => {
+    const id = await migrated({});
+    expect(await errorOf(await sell(id))).toContain(
+      "Somebody has already recorded this product as sold on a date not recorded for a price not recorded.",
+    );
+  });
+
+  it("can correct a date typed wrongly into Notion, or leave it", async () => {
+    const id = await migrated({ price_cents: 500, sold_at: "0025-03-05T12:00:00.000Z" });
+    expect(await (await call("GET", "/api/sales")).json()).toMatchObject({ years: [], undated: [{ id, date: null }] });
+    expect((await sell(id, { edit: true, date: null, platform: null, sold_by: null })).status).toBe(200);
+    expect((await sell(id, { edit: true, date: "2025-03-05", platform: null, sold_by: null })).status).toBe(200);
+    expect((await store.get(id))!.sale!.sold_at).toBe("2025-03-05T12:00:00.000Z");
+  });
+
   it("can be corrected", async () => {
     const { id } = await newProduct();
     await sell(id);
-    expect((await sell(id, { price_cents: 900, date: "2026-04-01", platform: "other" })).status).toBe(200);
+    expect((await sell(id, { edit: true, price_cents: 900, date: "2026-04-01", platform: "other" })).status).toBe(200);
     expect((await store.get(id))!.sale).toMatchObject({ price_cents: 900, sold_at: "2026-04-01T12:00:00.000Z", platform: "other" });
   });
 
   it("keeps the time of a sale whose date stays", async () => {
     const id = await migrated({ price_cents: 500, sold_at: "2025-12-31T22:30:00.000Z" });
-    await sell(id, { date: "2025-12-31" });
+    await sell(id, { edit: true, date: "2025-12-31" });
     expect((await store.get(id))!.sale!.sold_at).toBe("2025-12-31T22:30:00.000Z");
   });
 
   it("can be corrected without inventing what was never recorded", async () => {
     const id = await migrated({ price_cents: 500 });
-    expect((await sell(id, { date: null, platform: null, sold_by: null })).status).toBe(200);
+    expect((await sell(id, { edit: true, date: null, platform: null, sold_by: null })).status).toBe(200);
     expect((await store.get(id))!.sale).toEqual({ price_cents: 1250, sold_at: null, platform: null, sold_by: null });
   });
 
   it("does not let a recorded part be emptied", async () => {
     const { id } = await newProduct();
     await sell(id);
-    for (const part of ["date", "platform", "sold_by"]) expect((await sell(id, { [part]: null })).status).toBe(400);
+    for (const part of ["date", "platform", "sold_by"]) expect((await sell(id, { edit: true, [part]: null })).status).toBe(400);
   });
 
   it("leaves a sold product sold when its listing is taken down", async () => {
