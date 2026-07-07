@@ -32,6 +32,18 @@ export function berlinDate(instant: string | Date): string {
   return BERLIN.format(new Date(instant));
 }
 
+/** No sale is older. An earlier year is a typing mistake. */
+export const FIRST_DAY = "2000-01-01";
+
+/** The day of a stored sale. Null when there is none, or what a hand edit left there is no
+ * usable date: such a sale must stay reachable, so that it can be corrected. */
+export function saleDay(sold_at: string | null | undefined): string | null {
+  if (!sold_at || Number.isNaN(Date.parse(sold_at))) return null;
+  const day = berlinDate(sold_at);
+  // Years outside 1000 to 9999 are not written with four digits.
+  return /^\d{4}-/.test(day) && day >= FIRST_DAY ? day : null;
+}
+
 /** Newest first, those without a date last. */
 export function salesOf(products: Product[]): SoldItem[] {
   return products
@@ -41,7 +53,7 @@ export function salesOf(products: Product[]): SoldItem[] {
       title,
       photo: photo ? { key: photo.key, name: photo.name } : null,
       price_cents: sale?.price_cents ?? null,
-      date: sale?.sold_at ? berlinDate(sale.sold_at) : null,
+      date: saleDay(sale?.sold_at),
       platform: sale?.platform ?? null,
       sold_by: sale?.sold_by ?? null,
     }))

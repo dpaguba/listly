@@ -25,7 +25,7 @@ import type { PhotoCache } from "./photo-cache.js";
 import { fillPhotoFolder } from "./photo-folder.js";
 import { buildPrompt, draftChanges, parseDraft, type Draft } from "./prompt.js";
 import type { Publisher } from "./publish.js";
-import { SaleInputSchema, saleUpdate } from "./record-sale.js";
+import { alreadyRecorded, SaleInputSchema, saleUpdate } from "./record-sale.js";
 import { salesOf, summarize, yearsOf } from "./sales.js";
 import { SettingsSchema, type SettingsStore } from "./settings.js";
 
@@ -224,6 +224,8 @@ export function createApp(deps: AppDeps): Hono {
     if (product.claim) {
       throw fail(409, `This product is being published by ${product.claim.by ?? "somebody"}. Record the sale when that is finished, or release it.`);
     }
+    const first = alreadyRecorded(product, input);
+    if (first) throw fail(409, first);
     const sale = saleUpdate(product, input);
     if (typeof sale === "string") throw fail(400, sale);
     return c.json(forPage(changed(await store.setSale(product.id, sale))));
