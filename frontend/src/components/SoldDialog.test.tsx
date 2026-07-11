@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,6 +92,7 @@ describe("a new sale", () => {
     expect(onDirty).toHaveBeenLastCalledWith(true);
     await save();
     expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      edit: false,
       price_cents: 1250,
       date: "2027-01-01",
       platform: "vinted",
@@ -124,6 +125,16 @@ describe("a new sale", () => {
     await userEvent.type(seller(), "Mia");
     await save();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ platform: "other", sold_by: "Mia" }));
+  });
+
+  it.each(["0025-03-05", "1999-12-31"])("refuses the day %s, before 2000", async (day) => {
+    open(product({}, ["pending", "published"]));
+    expect(date()).toHaveAttribute("min", "2000-01-01");
+    await userEvent.type(price(), "5");
+    fireEvent.change(date(), { target: { value: day } });
+    await save();
+    expect(screen.getByRole("alert")).toHaveTextContent("cannot be before 2000. Check the year.");
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("refuses a day in the future", async () => {
@@ -159,13 +170,20 @@ describe("a saved sale", () => {
     expect(seller()).toHaveValue("Mia");
   });
 
+  it.each(["0025-03-05T12:00:00.000Z", "soon"])("starts without a date when the stored one is %s", async (sold_at) => {
+    open(sold({ price_cents: 900, sold_at, platform: "other", sold_by: "Mia" }));
+    expect(date()).toHaveValue("");
+    await save();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ edit: true, date: null }));
+  });
+
   it("invents nothing that was never recorded", async () => {
     open(sold({ price_cents: 900, sold_at: null, platform: null, sold_by: null }));
     expect(date()).toHaveValue("");
     expect(platform()).toHaveTextContent("Not recorded");
     expect(seller()).toHaveValue("");
     await save();
-    expect(onSave).toHaveBeenCalledWith({ price_cents: 900, date: null, platform: null, sold_by: null });
+    expect(onSave).toHaveBeenCalledWith({ edit: true, price_cents: 900, date: null, platform: null, sold_by: null });
     expect(api.readUser).not.toHaveBeenCalled();
   });
 });

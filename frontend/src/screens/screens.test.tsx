@@ -191,9 +191,9 @@ describe("the product list", () => {
 
 describe("prices in the list", () => {
   it.each([
-    [1250, "12.50 €"],
-    [4500, "45 €"],
-    [0, "0 €"],
+    [1250, "12,50 €"],
+    [4500, "45,00 €"],
+    [0, "0,00 €"],
   ])("shows %i cents as %s", async (price_cents, text) => {
     api.listProducts.mockResolvedValue([product({ price_cents })]);
     render(<List onOpen={vi.fn()} />);
@@ -839,7 +839,7 @@ describe("selling", () => {
     await userEvent.click(screen.getByRole("option", { name: "Vinted" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(api.recordSale).toHaveBeenCalledWith("p1", expect.objectContaining({ price_cents: 1250, sold_by: "Ben" }));
+    expect(api.recordSale).toHaveBeenCalledWith("p1", expect.objectContaining({ edit: false, price_cents: 1250, sold_by: "Ben" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(reminder()).toHaveTextContent("Kleinanzeigen");
     expect(reminder()).not.toHaveTextContent("Vinted");
@@ -866,6 +866,31 @@ describe("selling", () => {
     api.recordSale.mockImplementation(async () => (stored = { ...stored, sale: { ...SALE, price_cents: 1000 } }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/Sold for 10,00 €/)).toBeInTheDocument();
+  });
+
+  it("keeps what was typed when somebody else was faster, and shows their sale", async () => {
+    openProduct();
+    api.recordSale.mockImplementation(async () => {
+      stored = { ...stored, status: "sold", sale: SALE };
+      throw new Error("Mia has already recorded this product as sold.");
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Sold" }));
+    await userEvent.type(screen.getByLabelText(/^Price you got/), "7");
+    await userEvent.click(screen.getByRole("combobox", { name: "Platform" }));
+    await userEvent.click(screen.getByRole("option", { name: "Other" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Mia has already recorded");
+    expect(screen.getByLabelText(/^Price you got/)).toHaveValue("7");
+    expect(screen.getByText(/Sold for 12,50 €/)).toBeInTheDocument();
+    // It is still a new sale, so saving again cannot replace theirs.
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.recordSale).toHaveBeenLastCalledWith("p1", expect.objectContaining({ edit: false }));
+  });
+
+  it("shows a product whose stored date is no date", () => {
+    openProduct(product({ status: "sold", sale: { ...SALE, sold_at: "0025-03-05T12:00:00.000Z" } }));
+    expect(screen.getByText("Sold for 12,50 € on date not recorded, Vinted, by Mia.")).toBeInTheDocument();
   });
 
   it("says what was not recorded", () => {
