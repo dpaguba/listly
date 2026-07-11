@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { messageOf, readUser } from "../api";
-import { berlinDate } from "../dates";
+import { berlinDate, FIRST_DAY, saleDay } from "../dates";
 import { formatAmount, formatEuros, parsePrice } from "../money";
 import { SALE_PLATFORM_LABELS, type Product, type SaleInput, type SalePlatform } from "../types";
 import { Dropdown } from "./Dropdown";
@@ -24,19 +24,17 @@ interface SoldDialogProps {
 /** Records a sale, or corrects the one of a sold product. */
 export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogProps) {
   // As it was when the dialog opened: a change elsewhere must not replace what is being typed.
-  const [{ editing, recorded, asked, today }] = useState(() => ({
+  const [{ editing, recorded, recordedDay, asked, today }] = useState(() => ({
     editing: product.status === "sold",
     recorded: product.status === "sold" ? product.sale : null,
+    recordedDay: product.status === "sold" ? saleDay(product.sale?.sold_at) : null,
     asked: product.price_cents,
     today: berlinDate(new Date()),
   }));
   const [price, setPrice] = useState(() =>
     recorded && recorded.price_cents !== null ? formatAmount(recorded.price_cents) : "",
   );
-  const [date, setDate] = useState(() => {
-    if (!editing) return today;
-    return recorded?.sold_at ? berlinDate(recorded.sold_at) : "";
-  });
+  const [date, setDate] = useState(() => (editing ? (recordedDay ?? "") : today));
   const [platform, setPlatform] = useState<SalePlatform | "">(() => {
     if (editing) return recorded?.platform ?? "";
     const published = product.listings.filter(({ status }) => status === "published");
@@ -75,12 +73,13 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
     if (!price.trim()) return "Enter the price you really got. 0 means given away.";
     if (price_cents === null) return "Write the price as 12 or 12,50, without a thousands separator.";
     // Only what was never recorded may stay empty.
-    if (!date && (!editing || recorded?.sold_at)) return "Enter the date of the sale.";
+    if (!date && (!editing || recordedDay)) return "Enter the date of the sale.";
+    if (date && date < FIRST_DAY) return "The date of the sale cannot be before 2000. Check the year.";
     if (date > today) return "The date of the sale cannot be in the future.";
     if (!platform && (!editing || recorded?.platform)) return "Choose where it was sold.";
     const sold_by = seller.trim();
     if (!sold_by && (!editing || recorded?.sold_by)) return "Enter who sold it.";
-    return { price_cents, date: date || null, platform: platform || null, sold_by: sold_by || null };
+    return { edit: editing, price_cents, date: date || null, platform: platform || null, sold_by: sold_by || null };
   };
 
   const submit = async (event: FormEvent) => {
@@ -112,7 +111,7 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
           value={price}
           onChange={enter(setPrice)}
         />
-        <TextField label="Date" type="date" max={today} value={date} onChange={enter(setDate)} />
+        <TextField label="Date" type="date" min={FIRST_DAY} max={today} value={date} onChange={enter(setDate)} />
         <Dropdown
           label="Platform"
           value={platform}

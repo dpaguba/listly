@@ -7,7 +7,8 @@ interface FieldBaseProps {
 
 interface TextFieldProps extends FieldBaseProps {
   type?: "text" | "number" | "date";
-  /** The latest day of a date field. */
+  /** The earliest and latest day of a date field. */
+  min?: string;
   max?: string;
   value: string | number | null;
   onChange: (value: string) => void;
@@ -19,6 +20,7 @@ export function TextField({
   label,
   hint,
   type = "text",
+  min,
   max,
   value,
   onChange,
@@ -35,6 +37,7 @@ export function TextField({
       <input
         id={id}
         type={type}
+        min={min}
         max={max}
         value={value ?? ""}
         placeholder={placeholder}

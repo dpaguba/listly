@@ -25,7 +25,7 @@ import { TextArea, TextField } from "../components/Field";
 import { PlatformBlock } from "../components/PlatformBlock";
 import { SoldDialog } from "../components/SoldDialog";
 import { ProductStatusPill } from "../components/StatusPill";
-import { berlinDate, formatDay } from "../dates";
+import { formatDay, saleDay } from "../dates";
 import { formatEuros } from "../money";
 import { pendingSaves, setUnsaved, track } from "../pending";
 import {
@@ -171,7 +171,14 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   /** The dialog shows why it failed and keeps what was entered. */
   const saveSale = (sale: SaleInput) =>
     inOrder(async () => {
-      showSaved(await recordSale(id, sale));
+      try {
+        showSaved(await recordSale(id, sale));
+      } catch (error) {
+        // Somebody else may have sold or claimed it, and the page should say so.
+        const fresh = await readProduct(id).catch(() => null);
+        if (fresh) showSaved(fresh);
+        throw error;
+      }
       closeSale();
     });
 
@@ -566,9 +573,10 @@ function TakeDownReminder({ product }: { product: Product }) {
 
 function describeSale(sale: Sale | null): string {
   const { price_cents = null, sold_at = null, platform = null, sold_by = null } = sale ?? {};
+  const day = saleDay(sold_at);
   return [
     `Sold for ${price_cents === null ? "price not recorded" : formatEuros(price_cents)} on ${
-      sold_at ? formatDay(berlinDate(sold_at)) : "date not recorded"
+      day ? formatDay(day) : "date not recorded"
     }`,
     platform ? SALE_PLATFORM_LABELS[platform] : "platform not recorded",
     `${sold_by ? `by ${sold_by}` : "seller not recorded"}.`,

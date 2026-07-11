@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { listProducts, messageOf, photoUrl, watchProducts } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { ProductStatusPill } from "../components/StatusPill";
+import { formatEuros } from "../money";
 import { STATUS_FILTERS, type Product, type ProductStatus } from "../types";
 
 interface ListProps {
@@ -75,7 +76,7 @@ export function List({ onOpen }: ListProps) {
                 <div className="meta">
                   <ProductStatusPill status={product.status} />
                   <span>
-                    {formatPrice(product.price_cents)}
+                    {product.price_cents === null ? "no price" : formatEuros(product.price_cents)}
                   </span>
                 </div>
               </div>
@@ -85,9 +86,4 @@ export function List({ onOpen }: ListProps) {
       )}
     </>
   );
-}
-
-function formatPrice(cents: number | null): string {
-  if (cents === null) return "no price";
-  return `${cents % 100 === 0 ? cents / 100 : (cents / 100).toFixed(2)} €`;
 }
