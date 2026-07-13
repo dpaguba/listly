@@ -6,10 +6,8 @@ import type { ListingDraft } from "../src/browser/form.js";
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "browser");
 
-/** The Chrome that Listly needs anyway, without a window. It knows no address, so that a request a
- * test forgot to answer cannot reach the real sites. */
-export const launchChrome = (): Promise<Browser> =>
-  chromium.launch({ channel: "chrome", args: ["--host-resolver-rules=MAP * ~NOTFOUND"] });
+/** The Chrome that Listly needs anyway, without a window. no-network.ts keeps it off the network. */
+export const launchChrome = (): Promise<Browser> => chromium.launch({ channel: "chrome" });
 
 /** A tab that gets the given files by URL path. Nothing else is answered, so no test uses the network. */
 export async function openTab(browser: Browser, files: Record<string, string>): Promise<Page> {
