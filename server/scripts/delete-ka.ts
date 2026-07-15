@@ -1,26 +1,14 @@
 // Deletes all ads of the shared Kleinanzeigen account, after showing them and asking for their number.
 // Usage: npm run delete:ka
-import { createInterface } from "node:readline/promises";
 import { createBrowser } from "../src/browser/context.js";
 import { DIRS, loadEnv, requireEnv } from "../src/config.js";
-import { deleteInTerminal } from "../src/delete-in-terminal.js";
+import { askInTerminal, deleteInTerminal, stopOnSignal } from "../src/delete-in-terminal.js";
 import { createDeletion } from "../src/deletion.js";
 import { messageFor } from "../src/messages.js";
 import { checkSchema } from "../src/notion/check-schema.js";
 import { RequestQueue } from "../src/notion/queue.js";
 import { createNotionApi, NotionStore } from "../src/notion/store.js";
 import { OneAtATime } from "../src/one-at-a-time.js";
-
-/** Ctrl+C or a closed input counts as no answer. */
-async function ask(question: string): Promise<string> {
-  const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  const closed = new Promise<string>((resolve) => terminal.once("close", () => resolve("")));
-  try {
-    return await Promise.race([terminal.question(question), closed]);
-  } finally {
-    terminal.close();
-  }
-}
 
 async function main(args: string[]): Promise<void> {
   const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -37,13 +25,9 @@ async function main(args: string[]): Promise<void> {
     work: new OneAtATime(),
     events: { emit: () => {} },
   });
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.once(signal, () => {
-      console.log("\nStopping. An ad that is being deleted is finished first.");
-      void deletion.shutdown();
-    });
-  }
+  const stopped = stopOnSignal(deletion, console.log);
   if (interactive && args.length === 0) await checkSchema(notion);
+  const ask = (question: string) => askInTerminal(question, stopped);
   const done = await deleteInTerminal({ args, interactive, deletion, ask, print: console.log });
   if (!done) process.exitCode = 1;
 }

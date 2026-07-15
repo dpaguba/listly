@@ -1,5 +1,7 @@
-import type { Deletion, DeletionState } from "./deletion.js";
+import { createInterface } from "node:readline/promises";
 import { RefusedError } from "./claim.js";
+import type { Deletion, DeletionState } from "./deletion.js";
+import { onStopSignal } from "./stop-signal.js";
 
 export interface TerminalOptions {
   /** What was written after the command. */
@@ -9,6 +11,28 @@ export interface TerminalOptions {
   deletion: Deletion;
   ask(question: string): Promise<string>;
   print(line: string): void;
+}
+
+/** Lets the current ad finish when the process is told to stop. Returns what tells of it. */
+export function stopOnSignal(deletion: Pick<Deletion, "shutdown">, print: (line: string) => void): AbortSignal {
+  const stopped = new AbortController();
+  onStopSignal(() => {
+    print("\nStopping. An ad that is being deleted is finished first.");
+    stopped.abort();
+    return deletion.shutdown();
+  });
+  return stopped.signal;
+}
+
+/** Ctrl+C, a closed input or the end of the process counts as no answer. */
+export async function askInTerminal(question: string, stopped: AbortSignal): Promise<string> {
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  const closed = new Promise<string>((resolve) => terminal.once("close", () => resolve("")));
+  try {
+    return await Promise.race([terminal.question(question, { signal: stopped }).catch(() => ""), closed]);
+  } finally {
+    terminal.close();
+  }
 }
 
 /** Shows all ads, asks for their number and deletes them. Returns whether everything is gone. */

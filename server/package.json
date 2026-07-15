@@ -3,13 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/index.ts",
+    "start": "node --import tsx src/index.ts",
     "dev": "tsx watch src/index.ts --dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "setup:notion": "tsx src/notion/setup.ts",
     "migrate": "tsx scripts/migrate.ts",
-    "delete:ka": "tsx scripts/delete-ka.ts"
+    "delete:ka": "node --import tsx scripts/delete-ka.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
