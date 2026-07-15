@@ -3,7 +3,7 @@
 // does not say so at all when the address names a page. So only the JSON tells how many there are.
 import type { Locator, Page, Request, Response } from "playwright";
 import { z } from "zod";
-import type { AccountAd, OpenAccount } from "./delete-all.js";
+import { NotDeletedError, whatWentWrong, type AccountAd, type OpenAccount } from "./delete-all.js";
 import { KLEINANZEIGEN_COOKIES } from "./kleinanzeigen.js";
 import { acceptCookies, jitter, unlessSignIn } from "./page-actions.js";
 
@@ -26,13 +26,16 @@ const QUESTION = {
   confirm: "#delete-celebration-sbmt",
 };
 
+/** The site shows no buttons for an ad in this state. */
+const SOLD = "sold";
+
 /** The site calls a reserved ad "paused". Other states are shown as the site names them. */
 const STATES: Record<string, string> = {
   active: "online",
   paused: "reserved or paused",
   pending: "not online yet",
   delayed: "not online yet",
-  sold: "sold",
+  [SOLD]: "sold",
 };
 
 const ListSchema = z.object({
@@ -49,7 +52,8 @@ const ListSchema = z.object({
     pageSize: z.number().int().positive(),
     numFound: z.number().int().nonnegative(),
   }),
-  adStateCounts: z.object({ TOTAL: z.number().int() }).optional(),
+  /** A second count of the same ads. */
+  adStateCounts: z.object({ TOTAL: z.number().int() }),
 });
 type ListPage = z.infer<typeof ListSchema>;
 
@@ -78,25 +82,27 @@ class KleinanzeigenAccount implements OpenAccount {
       if (next.paging.numFound !== numFound) throw new Error("The list of ads changed while Listly was reading it. Try again.");
       ads.push(...next.ads);
     }
-    const total = Math.max(numFound, first.adStateCounts?.TOTAL ?? 0);
     const different = new Set(ads.map(({ id }) => id)).size;
-    if (different !== total || ads.length !== total) {
-      throw new Error(`Kleinanzeigen counts ${total} ads, but Listly could read ${different}. The list is not complete.`);
+    if (different !== numFound || ads.length !== numFound) {
+      throw new Error(`Kleinanzeigen counts ${numFound} ads, but Listly could read ${different}. The list is not complete.`);
     }
-    return ads.map(({ id, title, state }) => ({ adId: id, title: readable(title), state: STATES[state] ?? state }));
+    return ads.map(({ id, title, state }) => ({
+      adId: id,
+      title: readable(title),
+      state: STATES[state] ?? state,
+      deletable: state !== SOLD,
+    }));
   }
 
   /** The only place in Listly that deletes an ad. It stops without confirming when anything looks
    * different from what is expected. */
   async remove(adId: string): Promise<void> {
-    await this.showAd(adId);
-    const button = this.card(adId).getByRole("button", { name: DELETE, exact: true });
-    if ((await button.count()) !== 1) throw new Error("This ad has no delete button.");
-    const dialogs = this.tab.getByRole("dialog");
-    if ((await dialogs.count()) > 0) throw new Error("Kleinanzeigen shows a window over the list.");
-    await jitter(800, 2_000);
+    const button = await this.deleteButton(adId).catch((error: unknown) => {
+      throw new NotDeletedError(whatWentWrong(error));
+    });
     await button.click();
 
+    const dialogs = this.tab.getByRole("dialog");
     await dialogs.first().waitFor();
     await jitter(700, 1_800);
     const difference = await whyUnexpected(dialogs);
@@ -112,6 +118,16 @@ class KleinanzeigenAccount implements OpenAccount {
     } finally {
       this.confirming = null;
     }
+  }
+
+  /** Shows the ad and finds its button. Clicks nothing. */
+  private async deleteButton(adId: string): Promise<Locator> {
+    await this.showAd(adId);
+    const button = this.card(adId).getByRole("button", { name: DELETE, exact: true });
+    if ((await button.count()) !== 1) throw new Error("This ad has no delete button.");
+    await jitter(800, 2_000);
+    if ((await this.tab.getByRole("dialog").count()) > 0) throw new Error("Kleinanzeigen shows a window over the list.");
+    return button;
   }
 
   /** After a deletion the old tab goes somewhere by itself, so the next list gets a new one. */
@@ -146,6 +162,11 @@ class KleinanzeigenAccount implements OpenAccount {
     if (!page.success || page.data.paging.pageNum !== number) throw new Error("Kleinanzeigen did not send a list of ads that Listly can read.");
     const { ads } = page.data;
     await this.tab.locator(CARDS).waitFor({ state: "attached" });
+    if (page.data.adStateCounts.TOTAL !== page.data.paging.numFound) {
+      throw new Error(
+        `Kleinanzeigen counts ${page.data.adStateCounts.TOTAL} ads in all states, but lists ${page.data.paging.numFound}. The list is not complete.`,
+      );
+    }
     await Promise.all(ads.map(({ id }) => this.card(id).waitFor()));
     if ((await this.tab.locator(CARD).count()) !== ads.length) throw new Error("Kleinanzeigen shows other ads than it sent.");
     return page.data;

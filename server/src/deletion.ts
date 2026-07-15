@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import type { ListlyBrowser } from "./browser/context.js";
 import {
   areSameAds,
+  deletable,
   deleteAll,
   matchProducts,
   refuseWrongCount,
@@ -20,7 +21,7 @@ import type { Product, ProductStore } from "./model.js";
 import type { OneAtATime } from "./one-at-a-time.js";
 
 export interface ShownAd extends AccountAd {
-  /** The product that will be marked as not listed, unless it is sold. */
+  /** The product that will be marked as not listed after the deletion, unless it is sold. */
   product: Pick<Product, "id" | "title" | "status"> | null;
 }
 
@@ -47,7 +48,8 @@ export interface Deletion {
   subscribe(listener: (state: DeletionState) => void): () => void;
   /** Reads the list. Resolves once that has begun, the rest shows in the state. */
   load(): Promise<void>;
-  /** Deletes the ads of the shown list. Resolves once that has begun. */
+  /** Deletes the ads of the shown list that can be deleted. `typedCount` is their number, `adIds` is
+   * the whole list. Resolves once that has begun. */
   start(typedCount: number, adIds: string[]): Promise<void>;
   /** Ends the run before the next ad. */
   stop(): void;
@@ -125,7 +127,7 @@ export function createDeletion(deps: DeletionDeps): Deletion {
   }
 
   async function run(shown: ShownAd[], typedCount: number): Promise<DeletionState> {
-    const total = shown.length;
+    const total = deletable(shown).length;
     const shownAd = ({ adId }: AccountAd) => shown.find((ad) => ad.adId === adId)!;
     let done = 0;
     try {
@@ -174,9 +176,10 @@ export function createDeletion(deps: DeletionDeps): Deletion {
         throw new RefusedError("This is not the latest list of ads. Load the list again.");
       }
       const { ads } = state;
-      if (ads.length === 0) throw new RefusedError("There is nothing to delete.");
+      const total = deletable(ads).length;
+      if (total === 0) throw new RefusedError("There is nothing to delete.");
       refuseWrongCount(ads, typedCount);
-      const during: DeletionState = { phase: "running", total: ads.length, deleted: 0, stopping: false };
+      const during: DeletionState = { phase: "running", total, deleted: 0, stopping: false };
       await begin("deleting the Kleinanzeigen ads", during, () => run(ads, typedCount));
     },
 

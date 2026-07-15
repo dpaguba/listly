@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline/promises";
+import { deletable } from "./browser/delete-all.js";
 import { RefusedError } from "./claim.js";
 import type { Deletion, DeletionState } from "./deletion.js";
 import { onStopSignal } from "./stop-signal.js";
@@ -47,40 +48,53 @@ export async function deleteInTerminal({ args, interactive, deletion, ask, print
   let state = deletion.state();
   while (state.phase === "listed") {
     const { ads } = state;
-    if (ads.length === 0) {
-      print("There are no ads in the Kleinanzeigen account, so there is nothing to delete.");
+    const count = deletable(ads).length;
+    if (count === 0) {
+      print(`There are no ads${ads.length > 0 ? " that Listly can delete" : ""} in the Kleinanzeigen account, so there is nothing to delete.`);
+      printUndeletable(state, print);
       return true;
     }
     printList(state, print);
     const answer = (await ask(`Type the number of ads to delete them, or press Enter to cancel: `)).trim();
-    if (!/^\d+$/.test(answer) || Number(answer) !== ads.length) {
+    if (!/^\d+$/.test(answer) || Number(answer) !== count) {
       print(answer ? "This is not the number of ads in the list. Nothing was deleted." : "Nothing was deleted.");
       return false;
     }
-    await runWithProgress(deletion, ads.map(({ adId }) => adId), print);
+    await runWithProgress(deletion, count, ads.map(({ adId }) => adId), print);
     state = deletion.state();
   }
   return printEnd(state, print);
 }
 
-function printList({ ads, changed }: Extract<DeletionState, { phase: "listed" }>, print: (line: string) => void): void {
-  print(changed ? "\nThe list changed in the meantime, so nothing was deleted. This is the new one:\n" : "");
+type Listed = Extract<DeletionState, { phase: "listed" }>;
+
+function printList(listed: Listed, print: (line: string) => void): void {
+  const ads = deletable(listed.ads);
+  print(listed.changed ? "\nThe list changed in the meantime, so nothing was deleted. This is the new one:\n" : "");
   ads.forEach(({ title, state, product }, index) => {
     const goesWith = !product ? "no product in Listly" : `product "${product.title}"${product.status === "sold" ? ", sold, stays as it is" : ""}`;
     print(`${index + 1}. ${title} (${state}), ${goesWith}`);
   });
+  printUndeletable(listed, print);
   print(
     `\nThis deletes all ${ads.length} ads of the whole shared account, also those that were not created with Listly.` +
       "\nIt cannot be undone. Tell the other person before you start.\n",
   );
 }
 
-async function runWithProgress(deletion: Deletion, adIds: string[], print: (line: string) => void): Promise<void> {
+function printUndeletable({ ads }: Listed, print: (line: string) => void): void {
+  const others = ads.filter((ad) => !ad.deletable);
+  if (others.length === 0) return;
+  print("\nListly cannot delete these, remove them on Kleinanzeigen:");
+  for (const { title, state } of others) print(`- ${title} (${state})`);
+}
+
+async function runWithProgress(deletion: Deletion, count: number, adIds: string[], print: (line: string) => void): Promise<void> {
   const unsubscribe = deletion.subscribe((state) => {
     if (state.phase === "running" && state.deleted > 0) print(`${state.deleted} of ${state.total} deleted`);
   });
   try {
-    await deletion.start(adIds.length, adIds);
+    await deletion.start(count, adIds);
     print("Deleting. Press Ctrl+C to stop before the next ad.");
     await deletion.finished();
   } finally {

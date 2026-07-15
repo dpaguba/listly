@@ -9,13 +9,15 @@ export interface AccountAd {
   title: string;
   /** As a person reads it, for example "online". */
   state: string;
+  /** False for an ad that is marked as sold: the site shows no delete button for it. */
+  deletable: boolean;
 }
 
 /** The list "Meine Anzeigen". */
 export interface AccountPage {
   /** Loads the list again, all pages of it. Throws unless it is certainly complete. */
   list(): Promise<AccountAd[]>;
-  /** Removes one ad. Throws when that is not certain. */
+  /** Removes one ad. Throws when that is not certain, and a NotDeletedError when nothing was clicked. */
   remove(adId: string): Promise<void>;
 }
 
@@ -23,6 +25,9 @@ export interface OpenAccount extends AccountPage {
   /** Whether its browser tab is still there. */
   isOpen(): boolean;
 }
+
+/** The ad was not touched. */
+export class NotDeletedError extends Error {}
 
 export interface DeleteAllOptions {
   /** Runs right after an ad is certainly gone and before the next one. */
@@ -42,8 +47,8 @@ export interface DeleteAllResult {
   stopped: boolean;
 }
 
-/** Deletes the expected ads one by one, if `typedCount` is their number and they are exactly the
- * ones in the account right now. */
+/** Deletes the expected ads one by one, if they are exactly the ones in the account right now and
+ * `typedCount` is the number of those that can be deleted. */
 export async function deleteAll(
   page: AccountPage,
   expected: AccountAd[],
@@ -54,17 +59,27 @@ export async function deleteAll(
   const ads = await page.list();
   const deleted: AccountAd[] = [];
   const result = { deleted, failed: null, changed: null, stopped: false };
-  if (!areSameAds(ads, expected.map(({ adId }) => adId))) return { ...result, changed: ads };
+  if (!areSameAds(ads, idsOf(expected)) || !areSameAds(deletable(ads), idsOf(deletable(expected)))) {
+    return { ...result, changed: ads };
+  }
 
-  for (const [index, ad] of ads.entries()) {
+  const left = new Set(idsOf(ads));
+  for (const [index, ad] of deletable(ads).entries()) {
     if (index > 0) await pause?.();
     if (shouldStop?.()) return { ...result, stopped: true };
     try {
       await page.remove(ad.adId);
-      if ((await page.list()).some(({ adId }) => adId === ad.adId)) throw new Error("Kleinanzeigen still shows this ad.");
+      const now = new Set(idsOf(await page.list()));
+      if (now.has(ad.adId)) throw new Error("Kleinanzeigen still shows this ad.");
+      left.delete(ad.adId);
+      // Such a list proves nothing about this ad either.
+      if ([...left].some((adId) => !now.has(adId))) throw new Error("In the new list other ads are missing too.");
     } catch (error) {
-      const text = `${whatWentWrong(error)} Check this ad by hand on Kleinanzeigen, it may or may not be deleted.`;
-      return { ...result, failed: { ad, error: text } };
+      const advice =
+        error instanceof NotDeletedError
+          ? "Listly did not delete this ad."
+          : `Check this ad by hand on Kleinanzeigen, it may or may not be deleted. If it is gone, press "Taken down" on the product's page.`;
+      return { ...result, failed: { ad, error: `${whatWentWrong(error)} ${advice}` } };
     }
     deleted.push(ad);
     try {
@@ -78,7 +93,15 @@ export async function deleteAll(
 }
 
 export function refuseWrongCount(ads: AccountAd[], typedCount: number): void {
-  if (typedCount !== ads.length) throw new RefusedError("This is not the number of ads in the list. Nothing was deleted.");
+  if (typedCount !== deletable(ads).length) throw new RefusedError("This is not the number of ads in the list. Nothing was deleted.");
+}
+
+export function deletable<Ad extends AccountAd>(ads: Ad[]): Ad[] {
+  return ads.filter((ad) => ad.deletable);
+}
+
+function idsOf(ads: AccountAd[]): string[] {
+  return ads.map(({ adId }) => adId);
 }
 
 export function areSameAds(ads: AccountAd[], adIds: string[]): boolean {
@@ -101,7 +124,10 @@ export function matchProducts(
 ): { matched: { ad: AccountAd; productId: string }[]; unmatched: AccountAd[] } {
   const matched: { ad: AccountAd; productId: string }[] = [];
   const unmatched: AccountAd[] = [];
-  const linked = products.map((product) => ({ product, adId: adIdOf(kleinanzeigenUrl(product)) }));
+  const linked = products.map((product) => {
+    const url = kleinanzeigenUrl(product);
+    return { product, hasLink: Boolean(url?.trim()), adId: adIdOf(url) };
+  });
 
   for (const ad of ads) {
     let found = linked.filter(({ adId }) => adId === ad.adId);
@@ -109,8 +135,8 @@ export function matchProducts(
       const title = comparable(ad.title);
       const isOnlyAd = ads.filter((other) => comparable(other.title) === title).length === 1;
       found = title && isOnlyAd ? linked.filter(({ product }) => comparable(product.title) === title) : [];
-      // Its link says that it belongs to another ad.
-      if (found.some(({ adId }) => adId)) found = [];
+      // Its link leads to another ad, or to something that only a person can tell.
+      if (found.some(({ hasLink }) => hasLink)) found = [];
     }
     if (found.length === 1) matched.push({ ad, productId: found[0]!.product.id });
     else unmatched.push(ad);
