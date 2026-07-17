@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { adIdOf, deleteAll, matchProducts } from "../src/browser/delete-all.js";
+import { adIdOf, deleteAll, matchProducts, NotDeletedError, type AccountAd } from "../src/browser/delete-all.js";
 import type { Product } from "../src/model.js";
 import { FakeAccount, makeAd } from "./fake-account.js";
 import { makeProduct } from "./memory-store.js";
@@ -62,7 +62,7 @@ describe("deleting everything", () => {
     account.sticky.add("11");
     const { deleted, failed } = await deleteAll(account, ADS, 3);
     expect(deleted).toEqual([]);
-    expect(failed!.error).toMatch(/still shows this ad/);
+    expect(failed!.error).toMatch(/still shows this ad.*by hand.*If it is gone, press "Taken down" on the product's page/);
     expect(account.removed()).toEqual(["remove 11"]);
   });
 
@@ -74,6 +74,60 @@ describe("deleting everything", () => {
     const { deleted, failed } = await deleteAll(account, ADS, 3);
     expect(deleted).toEqual([]);
     expect(failed!.error).toMatch(/Only 2 of 25.*by hand/);
+  });
+
+  it.each<[string, (left: AccountAd[]) => AccountAd[]]>([
+    ["empty", () => []],
+    ["missing another ad", (left) => left.slice(1)],
+    ["missing the sold ad", (left) => left.filter(({ deletable }) => deletable)],
+  ])("does not trust a list after a deletion that is %s", async (_what, broken) => {
+    const ads = [...ADS, makeAd("44", "Sofa", "sold")];
+    const account = new FakeAccount(ads);
+    account.before = (step) => {
+      if (step === "list" && account.removed().length === 1) account.ads = broken(account.ads);
+    };
+    const { deleted, failed } = await deleteAll(account, ads, 3);
+    expect(deleted).toEqual([]);
+    expect(failed).toEqual({ ad: ADS[0], error: expect.stringMatching(/other ads are missing.*by hand/) });
+    expect(account.removed()).toEqual(["remove 11"]);
+  });
+
+  it("does not mind an ad that appears during the run, and leaves it alone", async () => {
+    const account = new FakeAccount(ADS);
+    account.before = (step) => {
+      if (step === "remove 11") account.ads = [...account.ads, makeAd("44")];
+    };
+    expect(await deleteAll(account, ADS, 3)).toMatchObject({ deleted: ADS, failed: null });
+    expect(account.ads).toEqual([makeAd("44")]);
+  });
+
+  it("says that an ad was not deleted when nothing was clicked for it", async () => {
+    const account = new FakeAccount(ADS);
+    account.before = (step) => {
+      if (step === "remove 22") throw new NotDeletedError("This ad has no delete button.");
+    };
+    const { deleted, failed } = await deleteAll(account, ADS, 3);
+    expect(deleted).toEqual([ADS[0]]);
+    expect(failed).toEqual({ ad: ADS[1], error: "This ad has no delete button. Listly did not delete this ad." });
+  });
+
+  it("neither counts nor touches an ad that the site does not let anybody delete", async () => {
+    const sold = makeAd("44", "Sofa", "sold");
+    const account = new FakeAccount([sold, ...ADS]);
+    await expect(deleteAll(account, [sold, ...ADS], 4)).rejects.toThrow(/number/);
+    expect(await deleteAll(account, [sold, ...ADS], 3)).toEqual({ deleted: ADS, failed: null, changed: null, stopped: false });
+    expect(account.ads).toEqual([sold]);
+    expect(account.removed()).toEqual(["remove 11", "remove 22", "remove 33"]);
+  });
+
+  it.each([
+    ["gone", ADS],
+    ["online again", [...ADS, makeAd("44", "Sofa")]],
+  ])("deletes nothing when a sold ad is %s in the second list", async (_what, now) => {
+    const account = new FakeAccount(now);
+    const result = await deleteAll(account, [...ADS, makeAd("44", "Sofa", "sold")], 3);
+    expect(result).toMatchObject({ deleted: [], changed: now });
+    expect(account.removed()).toEqual([]);
   });
 
   it("tells about each deleted ad before it touches the next one", async () => {
@@ -143,6 +197,14 @@ describe("matching the ads with the products", () => {
   it("never goes by the title when the product links to another ad", () => {
     expect(pairs([makeAd("11", "Lamp")], [product("a", "Lamp", link("99"))])).toEqual([]);
   });
+
+  it.each(["https://www.kleinanzeigen.de/s-anzeige/lamp", "https://example.test/11", "ask Mia"])(
+    "never goes by the title when the product has the unclear link %s",
+    (url) => {
+      expect(pairs([makeAd("11", "Lamp")], [product("a", "Lamp", url)])).toEqual([]);
+      expect(pairs([makeAd("11", "Lamp")], [product("a", "Lamp", " ")])).toEqual([["11", "a"]]);
+    },
+  );
 
   it("does not guess between two products with the same link", () => {
     expect(pairs([makeAd("11", "Lamp")], [product("a", "x", link("11")), product("b", "y", link("11"))])).toEqual([]);

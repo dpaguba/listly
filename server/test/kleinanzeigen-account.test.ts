@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenAccount } from "../src/browser/delete-all.js";
+import { deleteAll, NotDeletedError, type OpenAccount } from "../src/browser/delete-all.js";
 import { openAccountOn } from "../src/browser/kleinanzeigen-account.js";
 import { pace } from "../src/browser/page-actions.js";
 import { launchChrome } from "./browser.js";
@@ -81,14 +81,15 @@ const change = (from: string, to: string) => {
   expect(html).toContain(from);
   html = html.replace(from, to);
 };
+const counts = (TOTAL: number) => ({ adStateCounts: { TOTAL } });
 const manyAds = (count: number) => Array.from({ length: count }, (_, i) => ({ id: 2000 + i, title: `Ad ${i}`, state: "active" }));
 
 describe("reading the list", () => {
   it("reads every ad with its state and clicks nothing", async () => {
     expect(await account.list()).toEqual([
-      { adId: "1001", title: 'Lampe "Tisch"', state: "online" },
-      { adId: "1002", title: "Stuhl", state: "reserved or paused" },
-      { adId: "1003", title: "Regal", state: "not online yet" },
+      { adId: "1001", title: 'Lampe "Tisch"', state: "online", deletable: true },
+      { adId: "1002", title: "Stuhl", state: "reserved or paused", deletable: true },
+      { adId: "1003", title: "Regal", state: "not online yet", deletable: true },
     ]);
     expect(removals).toEqual([]);
   });
@@ -101,6 +102,15 @@ describe("reading the list", () => {
   it("shows a state it does not know as the site names it", async () => {
     ads[0]!.state = "expired";
     expect((await account.list())[0]!.state).toBe("expired");
+  });
+
+  it("knows that a sold ad cannot be deleted", async () => {
+    ads[1]!.state = "sold";
+    expect((await account.list()).map(({ state, deletable }) => [state, deletable])).toEqual([
+      ["online", true],
+      ["sold", false],
+      ["not online yet", true],
+    ]);
   });
 
   it("reads the empty account as the live page sent it", async () => {
@@ -116,9 +126,12 @@ describe("reading the list", () => {
     ["no ads although it counts some", (sent) => ({ ...sent, ads: [] })],
     ["fewer ads than it counts", (sent) => ({ ...sent, ads: sent.ads.slice(1) })],
     ["fewer ads than there are in all states", (sent) => ({ ...sent, adStateCounts: { TOTAL: 4 } })],
-    ["the same page twice", (sent, pageNum) => ({ ...sent, ads: ads.slice(0, 2), paging: { pageNum, pageSize: 2, numFound: 4 } })],
+    ["more ads than there are in all states", (sent) => ({ ...sent, adStateCounts: { TOTAL: 2 } })],
+    ["an answer without the total of all states", ({ adStateCounts: _, ...sent }) => sent],
+    ["an empty list although there are ads", (sent) => ({ ...sent, ads: [], paging: { ...sent.paging, numFound: 0 } })],
+    ["the same page twice", (sent, pageNum) => ({ ...sent, ...counts(4), ads: ads.slice(0, 2), paging: { pageNum, pageSize: 2, numFound: 4 } })],
     ["another page than asked for", (sent) => ({ ...sent, paging: { ...sent.paging, pageNum: 7 } })],
-    ["a count that changes between the pages", (sent, n) => ({ ...sent, paging: { pageNum: n, pageSize: 2, numFound: 2 + n } })],
+    ["a count that changes between the pages", (sent, n) => ({ ...sent, ...counts(2 + n), paging: { pageNum: n, pageSize: 2, numFound: 2 + n } })],
   ])("refuses %s", async (_what, sent) => {
     answer = sent;
     await expect(account.list()).rejects.toThrow();
@@ -158,8 +171,10 @@ describe("removing an ad", () => {
 
   const refuses = async (reason: RegExp, adId = "1001") => {
     await account.list();
-    await expect(account.remove(adId)).rejects.toThrow(reason);
+    const error: Error = await account.remove(adId).then(() => expect.fail("it was removed"), (failure) => failure);
+    expect(error.message).toMatch(reason);
     expect(removals).toEqual([]);
+    return error;
   };
 
   it.each([
@@ -178,18 +193,19 @@ describe("removing an ad", () => {
 
   it("gives up when no question comes", async () => {
     change("place.replaceChildren(copy(\"question\"));", "return;");
-    await refuses(/Timeout/);
+    // Something was clicked, so nobody can be sure.
+    expect(await refuses(/Timeout/)).not.toBeInstanceOf(NotDeletedError);
   });
 
   it("clicks nothing when the button is missing or a window is open already", async () => {
     ads[2]!.state = "sold";
-    await refuses(/no delete button/, "1003");
+    expect(await refuses(/no delete button/, "1003")).toBeInstanceOf(NotDeletedError);
     change('<div id="delete-celebration">', "<dialog open>Neu bei uns</dialog><div id=\"delete-celebration\">");
-    await refuses(/window over the list/);
+    expect(await refuses(/window over the list/)).toBeInstanceOf(NotDeletedError);
   });
 
   it("does not go on with an ad that is not listed any more", async () => {
-    await refuses(/no longer in the list/, "9999");
+    expect(await refuses(/no longer in the list/, "9999")).toBeInstanceOf(NotDeletedError);
   });
 
   it("keeps the site from deleting another ad than the confirmed one", async () => {
@@ -214,5 +230,30 @@ describe("removing an ad", () => {
     await account.list();
     await account.remove("1001");
     expect(await account.list()).toHaveLength(3);
+  });
+});
+
+describe("deleting everything on the page", () => {
+  it("ends with the empty list after the last ad", async () => {
+    ads = ads.slice(0, 1);
+    const shown = await account.list();
+    expect(await deleteAll(account, shown, 1)).toEqual({ deleted: shown, failed: null, changed: null, stopped: false });
+    expect(removals).toEqual(["1001"]);
+  });
+
+  it("does not take a wrongly empty list for the proof that an ad is gone", async () => {
+    const shown = await account.list();
+    answer = (sent) => (removals.length === 0 ? sent : { ...sent, ...counts(0), ads: [], paging: { ...(sent.paging as object), numFound: 0 } });
+    const { deleted, failed } = await deleteAll(account, shown, 3);
+    expect(deleted).toEqual([]);
+    expect(failed!.error).toMatch(/by hand/);
+    expect(removals).toEqual(["1001"]);
+  });
+
+  it("leaves a sold ad alone", async () => {
+    ads[0]!.state = "sold";
+    expect(await deleteAll(account, await account.list(), 2)).toMatchObject({ failed: null });
+    expect(removals).toEqual(["1002", "1003"]);
+    expect(ads).toHaveLength(1);
   });
 });

@@ -129,6 +129,13 @@ describe("what is refused", () => {
     await refused(() => deletion.start(0, []), /nothing to delete/i);
   });
 
+  it("an account that has only sold ads", async () => {
+    account.ads = [makeAd("11", "Lamp", "sold")];
+    expect(await load()).toMatchObject({ phase: "listed", ads: [{ adId: "11", deletable: false }] });
+    await refused(() => deletion.start(0, ["11"]), /nothing to delete/i);
+    await refused(() => deletion.start(1, ["11"]), /nothing to delete/i);
+  });
+
   it("publishing, a second start and closing the dialog while it runs", async () => {
     await load();
     duringPause = async () => {
@@ -155,6 +162,15 @@ describe("the run", () => {
     expect(work.isBusy()).toBe(false);
     deletion.dismiss();
     expect(deletion.state()).toEqual({ phase: "idle", error: null });
+  });
+
+  it("counts and deletes only what can be deleted, but expects the whole list", async () => {
+    account.ads.push(makeAd("44", "Sofa", "sold"));
+    await load();
+    await expect(deletion.start(3, ["11", "22", "33"])).rejects.toThrow(/list/);
+    await expect(deletion.start(4, ids())).rejects.toThrow(/number/);
+    expect(await run(3)).toMatchObject({ phase: "finished", total: 3, failed: null, stopped: false });
+    expect(ids()).toEqual(["44"]);
   });
 
   it("shows the new list when it changed, and deletes nothing", async () => {
@@ -261,6 +277,35 @@ describe("the products", () => {
     };
     account.before = (step) => {
       if (step === "remove 11") [...store.products.values()].forEach(change);
+    };
+    await run();
+    expect(store.writes).toEqual([]);
+  });
+
+  it("are published when they went online on Vinted while they were being saved", async () => {
+    await load();
+    store.beforeWrite = (write) => {
+      if (!("product" in write) || write.product.status !== "ready") return;
+      Object.assign(store.listing("vinted"), { status: "published" });
+    };
+    await run();
+    expect(store.listing("kleinanzeigen")).toMatchObject(NOT_LISTED);
+    expect(store.row().status).toBe("published");
+  });
+
+  it("stay ready while it is open whether they are on Vinted", async () => {
+    store.row().status = "ready";
+    Object.assign(store.listing("vinted"), { status: "check" });
+    await load();
+    await run();
+    expect(store.listing("kleinanzeigen")).toMatchObject(NOT_LISTED);
+    expect(store.row().status).toBe("ready");
+  });
+
+  it("are not changed when they got a link that Listly cannot read meanwhile", async () => {
+    await load();
+    account.before = (step) => {
+      if (step === "remove 11") store.listing("kleinanzeigen").external_url = "https://www.kleinanzeigen.de/s-anzeige/lamp";
     };
     await run();
     expect(store.writes).toEqual([]);

@@ -81,6 +81,22 @@ it("says that there is nothing to delete without asking", async () => {
   expect(text()).toMatch(/no ads/i);
 });
 
+it("shows sold ads apart and does not count them", async () => {
+  account.ads.push(makeAd("33", "Sofa", "sold"));
+  expect(await run(["2"])).toBe(true);
+  expect(text()).toMatch(/deletes all 2 ads/);
+  expect(text()).toMatch(/Listly cannot delete these, remove them on Kleinanzeigen:\n- Sofa \(sold\)/);
+  expect(account.ads).toHaveLength(1);
+});
+
+it("has nothing to delete when there are only sold ads", async () => {
+  account.ads = [makeAd("33", "Sofa", "sold")];
+  expect(await run(["1"])).toBe(true);
+  expect(text()).toMatch(/nothing to delete/);
+  expect(text()).toMatch(/cannot delete these[\s\S]*Sofa/);
+  expect(account.removed()).toEqual([]);
+});
+
 it("says where it stopped", async () => {
   account.sticky.add("22");
   expect(await run(["2"])).toBe(false);

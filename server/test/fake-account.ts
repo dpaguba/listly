@@ -1,6 +1,11 @@
 import type { AccountAd, OpenAccount } from "../src/browser/delete-all.js";
 
-export const makeAd = (adId: string, title = `Ad ${adId}`, state = "online"): AccountAd => ({ adId, title, state });
+export const makeAd = (adId: string, title = `Ad ${adId}`, state = "online"): AccountAd => ({
+  adId,
+  title,
+  state,
+  deletable: state !== "sold",
+});
 
 /** The account page of Kleinanzeigen without a browser. It remembers what was done to it. */
 export class FakeAccount implements OpenAccount {
