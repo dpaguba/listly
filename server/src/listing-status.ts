@@ -35,16 +35,25 @@ export function takenDown(store: ProductStore, product: Product, platform: Listi
 export async function adDeleted(store: ProductStore, productId: string, adId: string): Promise<void> {
   const product = await store.get(productId);
   if (!product || product.status === "sold") return;
-  const linked = adIdOf(listingOf(product, "kleinanzeigen").external_url);
-  if (linked && linked !== adId) return;
+  const url = listingOf(product, "kleinanzeigen").external_url;
+  if (url?.trim() && adIdOf(url) !== adId) return;
   refuseClaimed(product, "kleinanzeigen");
   await notListed(store, product, "kleinanzeigen");
+
+  if (product.status !== "published") return;
+  // Somebody may have put it online elsewhere since it was read, and "ready" has just replaced that.
+  const now = await store.get(productId);
+  if (now?.status === "ready" && isOnlineBeside(now, "kleinanzeigen")) await store.patch(productId, { status: "published" });
 }
 
 function notListed(store: ProductStore, product: Product, platform: ListingPlatform): Promise<Product> {
-  const other = product.listings.some((each) => each.platform !== platform && ["published", "check"].includes(each.status));
-  const fields: ProductPatch = product.status === "published" && !other ? { status: "ready" } : {};
+  const fields: ProductPatch = product.status === "published" && !isOnlineBeside(product, platform) ? { status: "ready" } : {};
   return store.patchWithListings(product.id, fields, { [platform]: NOT_LISTED });
+}
+
+/** Whether it is, or may be, online on another platform. */
+function isOnlineBeside({ listings }: Product, platform: ListingPlatform): boolean {
+  return listings.some((each) => each.platform !== platform && ["published", "check"].includes(each.status));
 }
 
 function refuseClaimed({ claim }: Product, platform: ListingPlatform): void {
