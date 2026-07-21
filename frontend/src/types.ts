@@ -113,6 +113,8 @@ export interface AccountAd {
   title: string;
   /** For example "online", as a text for the person. */
   state: string;
+  /** False when the site lets nobody delete it, because it is marked as sold. */
+  deletable: boolean;
   product: Pick<Product, "id" | "title" | "status"> | null;
 }
 

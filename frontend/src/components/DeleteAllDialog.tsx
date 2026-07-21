@@ -80,19 +80,26 @@ function Confirmation({
   const [typed, setTyped] = useState("");
   const [starting, setStarting] = useState(false);
 
-  if (ads.length === 0) {
+  const deletable = ads.filter((ad) => ad.deletable);
+  const others = ads.filter((ad) => !ad.deletable);
+
+  if (deletable.length === 0) {
     return (
       <>
-        <p>There are no ads in the Kleinanzeigen account, so there is nothing to delete.</p>
+        <p>
+          There are no ads {others.length > 0 && "that Listly can delete "}in the Kleinanzeigen account, so there is
+          nothing to delete.
+        </p>
+        <Undeletable ads={others} />
         <button onClick={onCancel}>Close</button>
       </>
     );
   }
 
-  const right = typed.trim() === String(ads.length);
+  const right = typed.trim() === String(deletable.length);
   const start = async () => {
     setStarting(true);
-    await onDelete(ads.length);
+    await onDelete(deletable.length);
     setStarting(false);
   };
 
@@ -111,8 +118,9 @@ function Confirmation({
         Products, texts and photos stay in Listly. The products found below are marked as not listed on Kleinanzeigen. If
         one was not found, press Taken down on its page yourself after the deletion.
       </p>
-      <AdList ads={ads} />
-      <TextField label={`To delete all ${ads.length}, type their number`} value={typed} onChange={setTyped} />
+      <AdList ads={deletable} />
+      <Undeletable ads={others} />
+      <TextField label={`To delete all ${deletable.length}, type their number`} value={typed} onChange={setTyped} />
       {typed.trim() && !right && <p className="muted">That is not the number of ads in the list.</p>}
       <div className="row">
         <button className="danger" onClick={start} disabled={!right || starting}>
@@ -123,6 +131,23 @@ function Confirmation({
         </button>
       </div>
     </>
+  );
+}
+
+function Undeletable({ ads }: { ads: AccountAd[] }) {
+  if (ads.length === 0) return null;
+  const heading = "Listly cannot delete these, remove them on Kleinanzeigen";
+  return (
+    <section aria-label={heading}>
+      <p>{heading}:</p>
+      <ul>
+        {ads.map(({ adId, title, state }) => (
+          <li key={adId}>
+            {title} <span className="muted">({state})</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

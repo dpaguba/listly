@@ -119,6 +119,7 @@ export const GUIDE_NOTES: GuideNote[] = [
     title: "Clearing the Kleinanzeigen account",
     body: [
       "Show all ads in Settings lists everything in the shared account. After you type the number of ads, Listly deletes them one by one and stops at the first problem. It cannot be undone, so tell the other person first.",
+      "Ads marked as sold on Kleinanzeigen have no delete button there. Listly shows them apart, remove them yourself.",
       "The products stay and can be published again. If Listly found no product for an ad, press Taken down on its page yourself.",
     ],
   },
