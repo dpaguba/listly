@@ -18,6 +18,7 @@ const ad = (adId: string, title: string, product?: [string, ProductStatus], stat
   adId,
   title,
   state,
+  deletable: state !== "sold",
   product: product ? { id: `p${adId}`, title: product[0], status: product[1] } : null,
 });
 const ADS = [
@@ -97,6 +98,24 @@ describe("before the deletion", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("nothing to delete");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete all ads" })).not.toBeInTheDocument();
+  });
+
+  it("shows sold ads apart, does not count them, and still sends the whole list", async () => {
+    render(<DeleteAllDialog state={listed([ad("44", "Sofa", undefined, "sold"), ...ADS])} />);
+    const others = screen.getByRole("region", { name: "Listly cannot delete these, remove them on Kleinanzeigen" });
+    expect(within(others).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Sofa (sold)"]);
+    expect(within(screen.getByRole("table")).queryByText("Sofa")).not.toBeInTheDocument();
+    await userEvent.type(typed(), "4");
+    expect(remove()).toBeDisabled();
+    await userEvent.type(typed(), "{Backspace}3");
+    await userEvent.click(remove());
+    expect(api.deleteAccountAds).toHaveBeenCalledExactlyOnceWith(3, ["44", "11", "22", "33"]);
+  });
+
+  it("has nothing to delete when there are only sold ads", () => {
+    render(<DeleteAllDialog state={listed([ad("44", "Sofa", undefined, "sold")])} />);
+    expect(screen.getByRole("dialog")).toHaveTextContent(/no ads that Listly can delete.*nothing to delete.*cannot delete these.*Sofa/);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("can be cancelled", async () => {
