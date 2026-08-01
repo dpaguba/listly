@@ -1,0 +1,8 @@
+# LF on every computer: the prompt fixtures are compared byte for byte.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.heic binary
+*.ico binary
