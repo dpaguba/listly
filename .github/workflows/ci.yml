@@ -20,9 +20,6 @@ jobs:
         # Both images come with Google Chrome, which the browser tests start.
         os: [macos-latest, windows-latest]
     steps:
-      # Git on Windows would otherwise turn the prompt fixtures into CRLF, and they are compared byte for byte.
-      - run: git config --global core.autocrlf false
-
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
