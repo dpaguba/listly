@@ -29,6 +29,9 @@ export interface OpenAccount extends AccountPage {
 /** The ad was not touched. */
 export class NotDeletedError extends Error {}
 
+/** What was to be saved is saved, and only the look at the product after it failed. */
+export class SavedError extends Error {}
+
 export interface DeleteAllOptions {
   /** Runs right after an ad is certainly gone and before the next one. */
   onDeleted?(ad: AccountAd): Promise<void>;
@@ -85,7 +88,10 @@ export async function deleteAll(
     try {
       await onDeleted?.(ad);
     } catch (error) {
-      const text = `This ad is deleted, but its product could not be updated: ${whatWentWrong(error)} Mark it as taken down on its page.`;
+      const text =
+        error instanceof SavedError
+          ? `This ad is deleted. ${error.message}`
+          : `This ad is deleted, but its product could not be updated: ${whatWentWrong(error)} Mark it as taken down on its page.`;
       return { ...result, failed: { ad, error: text } };
     }
   }

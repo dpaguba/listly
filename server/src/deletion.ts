@@ -138,8 +138,8 @@ export function createDeletion(deps: DeletionDeps): Deletion {
         async onDeleted(ad) {
           const { product } = shownAd(ad);
           if (product) {
-            await adDeleted(store, product.id, ad.adId);
-            events.emit(product.id);
+            // Also after an error: a part of it may be saved.
+            await adDeleted(store, product.id, ad.adId).finally(() => events.emit(product.id));
           }
           done += 1;
           show({ phase: "running", total, deleted: done, stopping });

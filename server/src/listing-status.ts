@@ -1,8 +1,9 @@
 // What becomes of a listing outside of publishing: a person looked at the platform, or its ad was deleted.
-import { adIdOf } from "./browser/delete-all.js";
+import { isDeepStrictEqual } from "node:util";
+import { adIdOf, SavedError, whatWentWrong } from "./browser/delete-all.js";
 import { isOffline, listingOf, RefusedError } from "./claim.js";
 import { PLATFORM_LABELS } from "./labels.js";
-import type { ListingPatch, ListingPlatform, Product, ProductPatch, ProductStore } from "./model.js";
+import type { ListingPatch, ListingPlatform, Product, ProductStore } from "./model.js";
 
 const NOT_LISTED: ListingPatch = { status: "pending", external_url: null, posted_at: null, error: null };
 
@@ -17,9 +18,8 @@ export function resolveCheck(
   if (status !== "check") throw new RefusedError(`There is nothing to check about ${PLATFORM_LABELS[platform]}`);
   refuseClaimed(product, platform);
   if (!online) return notListed(store, product, platform);
-  const fields: ProductPatch = isOffline(product) ? { status: "published" } : {};
   const listing: ListingPatch = { status: "published", posted_at: posted_at ?? new Date().toISOString(), error: null };
-  return store.patchWithListings(product.id, fields, { [platform]: listing });
+  return save(store, product, platform, isOffline(product) ? "published" : null, listing);
 }
 
 /** The person removed the listing from the platform, so it can be published again. */
@@ -39,16 +39,38 @@ export async function adDeleted(store: ProductStore, productId: string, adId: st
   if (url?.trim() && adIdOf(url) !== adId) return;
   refuseClaimed(product, "kleinanzeigen");
   await notListed(store, product, "kleinanzeigen");
-
-  if (product.status !== "published") return;
-  // Somebody may have put it online elsewhere since it was read, and "ready" has just replaced that.
-  const now = await store.get(productId);
-  if (now?.status === "ready" && isOnlineBeside(now, "kleinanzeigen")) await store.patch(productId, { status: "published" });
 }
 
 function notListed(store: ProductStore, product: Product, platform: ListingPlatform): Promise<Product> {
-  const fields: ProductPatch = product.status === "published" && !isOnlineBeside(product, platform) ? { status: "ready" } : {};
-  return store.patchWithListings(product.id, fields, { [platform]: NOT_LISTED });
+  const status = product.status === "published" && !isOnlineBeside(product, platform) ? "ready" : null;
+  return save(store, product, platform, status, NOT_LISTED);
+}
+
+/** Saves the listing and, unless it is null, the product status. The other person may have changed
+ * the product since it was read, and that status has then replaced theirs. So it is read again. */
+async function save(
+  store: ProductStore,
+  before: Product,
+  platform: ListingPlatform,
+  status: "ready" | "published" | null,
+  listing: ListingPatch,
+): Promise<Product> {
+  const saved = await store.patchWithListings(before.id, status ? { status } : {}, { [platform]: listing });
+  if (!status) return saved;
+  try {
+    const now = await store.get(before.id);
+    if (now?.status !== status) return now ?? saved;
+    // The sale itself is still there. An old one says nothing, so only a new one counts.
+    if (!isDeepStrictEqual(now.sale, before.sale)) return await store.patch(before.id, { status: "sold" });
+    if (status === "ready" && isOnlineBeside(now, platform)) return await store.patch(before.id, { status: "published" });
+    return now;
+  } catch (error) {
+    const other = PLATFORM_LABELS[platform === "vinted" ? "kleinanzeigen" : "vinted"];
+    throw new SavedError(
+      `The product was saved, but Listly could not check it again: ${whatWentWrong(error)} ` +
+        `Reload its page and see whether it was sold or is on ${other} meanwhile.`,
+    );
+  }
 }
 
 /** Whether it is, or may be, online on another platform. */
