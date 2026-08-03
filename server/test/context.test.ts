@@ -1,3 +1,4 @@
+import "./no-network.js";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -24,6 +25,11 @@ it("opens a tab in the profile of the platform, and closes everything", async ()
   expect(await page.evaluate(() => navigator.userAgent)).toContain("Chrome/");
   await browser.close();
   expect(page.isClosed()).toBe(true);
+});
+
+it("reaches no host in the tests, however Vitest was started", async () => {
+  const page = await browser.openPage("vinted");
+  await expect(page.goto("http://localhost:4999/")).rejects.toThrow("ERR_NAME_NOT_RESOLVED");
 });
 
 it("asks to close the window when the profile is in use, and works again after that", async () => {

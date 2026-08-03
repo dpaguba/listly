@@ -45,6 +45,13 @@ it.each<[string, () => Promise<BrowserContext>]>([
   expect(asked).toBe(0);
 });
 
+it("is set up once, however often it is loaded", async () => {
+  const before = [chromium.launch, chromium.launchPersistentContext, fetch, server.listen];
+  vi.resetModules();
+  await import("./no-network.js");
+  expect([chromium.launch, chromium.launchPersistentContext, fetch, server.listen]).toEqual(before);
+});
+
 it("fetch reaches a server of the test itself and nothing else", async () => {
   expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toBe("reached");
   // Also not another program on this computer, such as a running Listly.
