@@ -175,7 +175,9 @@ class KleinanzeigenAccount implements OpenAccount {
   private async showAd(adId: string): Promise<void> {
     for (let number = 1; ; number += 1) {
       const { ads, paging } = await this.visit(number);
-      if (ads.some(({ id }) => id === adId)) return;
+      const ad = ads.find(({ id }) => id === adId);
+      if (ad?.state === SOLD) throw new Error("This ad is marked as sold by now.");
+      if (ad) return;
       if (number * paging.pageSize >= paging.numFound) throw new Error("This ad is no longer in the list.");
     }
   }
