@@ -311,6 +311,22 @@ describe("the products", () => {
     expect(store.writes).toEqual([]);
   });
 
+  it("do not have to be marked by hand when they are saved and only the check after it fails", async () => {
+    await load();
+    const { get } = store;
+    store.afterWrite = (write) => {
+      if ("product" in write) store.get = () => Promise.reject(new Error("fetch failed"));
+    };
+    const state = await run();
+    store.get = get;
+    expect(state).toMatchObject({ phase: "finished", deleted: [{ adId: "11" }], failed: { ad: { adId: "11" } } });
+    const { error } = (state as { failed: { error: string } }).failed;
+    expect(error).toMatch(/^This ad is deleted\. The product was saved, but .*is on Vinted/);
+    expect(error).not.toMatch(/taken down/i);
+    expect(emit).toHaveBeenCalledWith("p1");
+    expect(ids()).toEqual(["22", "33"]);
+  });
+
   it("stop the run when they cannot be saved", async () => {
     await load();
     store.beforeWrite = () => {

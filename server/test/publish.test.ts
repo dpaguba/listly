@@ -120,7 +120,7 @@ describe("what is refused before the browser opens", () => {
     ["price", { price_cents: null }, {}, /price/],
     ["price above zero", { price_cents: 0 }, {}, /price/],
     ["photo", { photos: [] }, {}, /photo/],
-    ["category", {}, { category_path: null }, /category/],
+    ["category", {}, { category_path: null }, /category.*Refresh categories.*Settings/],
   ])("a product without a %s", async (_name, product, own, reason) => {
     change(product, own);
     await refused(reason);

@@ -198,7 +198,7 @@ describe("removing an ad", () => {
   });
 
   it("clicks nothing when the button is missing or a window is open already", async () => {
-    ads[2]!.state = "sold";
+    change('ad.state === "sold"', "ad.id === 1003");
     expect(await refuses(/no delete button/, "1003")).toBeInstanceOf(NotDeletedError);
     change('<div id="delete-celebration">', "<dialog open>Neu bei uns</dialog><div id=\"delete-celebration\">");
     expect(await refuses(/window over the list/)).toBeInstanceOf(NotDeletedError);
@@ -248,6 +248,21 @@ describe("deleting everything on the page", () => {
     expect(deleted).toEqual([]);
     expect(failed!.error).toMatch(/by hand/);
     expect(removals).toEqual(["1001"]);
+  });
+
+  it("does not delete an ad that is sold during the run, even if it has a delete button", async () => {
+    change('if (ad.state === "sold") card.querySelector("footer").remove();\n            else card', "card");
+    const shown = await account.list();
+    const remove = onRemoval;
+    onRemoval = (adId) => {
+      ads[1]!.state = "sold";
+      return remove(adId);
+    };
+    const { deleted, failed } = await deleteAll(account, shown, 3);
+    expect(deleted).toEqual(shown.slice(0, 1));
+    expect(failed).toEqual({ ad: shown[1], error: expect.stringMatching(/marked as sold.*Listly did not delete this ad/) });
+    expect(removals).toEqual(["1001"]);
+    expect(ads.map(({ id }) => id)).toEqual([1002, 1003]);
   });
 
   it("leaves a sold ad alone", async () => {
