@@ -69,11 +69,11 @@ Several server tests start the installed Google Chrome (Playwright channel `chro
 
 The test of Ctrl+C (`stop.test.ts`) is skipped on Windows, which cannot send that signal to another process.
 
-The prompt fixtures are compared byte for byte, so they need LF line endings. Git on Windows converts them by default: clone with `git clone -c core.autocrlf=false ...` if you run the tests there.
+The prompt fixtures are compared byte for byte, so they need LF line endings. `.gitattributes` keeps all text files at LF, also on Windows.
 
 ### The network block
 
-`server/test/no-network.ts` runs before every server test file:
+`server/test/no-network.ts` runs before every server test file, whether Vitest is started in the project folder or in `server`:
 
 - every Chrome started through `chromium.launch` or `launchPersistentContext` resolves no host names;
 - `fetch` reaches only servers that the test itself started.
