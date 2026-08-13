@@ -261,6 +261,12 @@ describe("the guide page", () => {
     }
   });
 
+  it("says that the categories have to be loaded before publishing", () => {
+    const step = GUIDE.findIndex(({ body }) => /Refresh categories/.test(body.join(" ")));
+    expect(step).toBeGreaterThanOrEqual(0);
+    expect(step).toBeLessThanOrEqual(GUIDE.findIndex(({ id }) => id === "prompt"));
+  });
+
   it("can play the walkthrough again, and stops counting it as seen", async () => {
     const user = userEvent.setup();
     render(<App />);

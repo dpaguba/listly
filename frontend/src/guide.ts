@@ -26,6 +26,7 @@ export const GUIDE: GuideStep[] = [
     illustration: "prompt",
     title: "Let Claude write the listing",
     body: [
+      "Once on each computer, before the first product: sign in to the platforms you use in Settings and press Refresh categories for each. Claude picks a category from that list, and without a category Listly does not publish.",
       "Press Prepare for claude.ai. Listly builds a long German prompt and puts your notes inside it.",
       "Copy it, open a new chat, and drag the photos in from the folder Listly opens for you. No API key is needed: this runs in your own claude.ai account.",
     ],
@@ -105,7 +106,8 @@ export const GUIDE_NOTES: GuideNote[] = [
   {
     title: "Categories",
     body: [
-      "Refresh categories in Settings reads the category list of a platform. The prompt then contains it, and Claude picks a category that exists.",
+      "Refresh categories in Settings reads the category list of a platform and keeps it on this computer. Prompts made after that contain it, and Claude picks a category that exists.",
+      "A product without a category cannot be published. Refresh the categories, prepare a new prompt and paste the new answer.",
     ],
   },
   {
