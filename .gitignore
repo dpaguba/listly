@@ -17,5 +17,5 @@ browser-profiles/
 *.log
 
 # Secrets
-.env
-.env.local
+.env*
+!.env.example
