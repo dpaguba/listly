@@ -286,6 +286,7 @@ function descriptionOf(product: Product, platform: ListingPlatform): string {
 
 function whyIncomplete(product: Product, platform: ListingPlatform): string | null {
   if (product.status === "sold") return "This product is sold.";
+  if (product.status === "discarded") return "This product was thrown away. Bring it back first.";
   const name = PLATFORM_LABELS[platform];
   const listing = listingOf(product, platform);
   const title = titleOf(product, platform);

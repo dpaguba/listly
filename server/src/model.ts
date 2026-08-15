@@ -2,7 +2,8 @@ import { z } from "zod";
 
 export const MAX_PHOTOS = 20;
 
-export const ProductStatusSchema = z.enum(["draft", "ready", "published", "sold", "archived"]);
+/** "discarded": thrown away without a sale. */
+export const ProductStatusSchema = z.enum(["draft", "ready", "published", "sold", "discarded", "archived"]);
 export const ListingPlatformSchema = z.enum(["kleinanzeigen", "vinted"]);
 /** "failed": nothing was submitted, a retry is safe. "check": it may be online. */
 export const ListingStatusSchema = z.enum(["pending", "published", "check", "failed", "sold"]);

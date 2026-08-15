@@ -50,7 +50,7 @@ export interface AppDeps {
 }
 
 /** "sold" and "published" are set by recording a sale and by publishing. */
-const ProductChangeSchema = ProductPatchSchema.extend({ status: z.enum(["draft", "ready", "archived"]).optional() }).strict();
+const ProductChangeSchema = ProductPatchSchema.extend({ status: z.enum(["draft", "ready", "discarded", "archived"]).optional() }).strict();
 /** The rest of a listing is the result of publishing. */
 const ListingChangeSchema = ListingPatchSchema.omit({ status: true, external_url: true, posted_at: true }).strict();
 const ResolveSchema = z.object({ online: z.boolean() }).strict();
@@ -142,8 +142,11 @@ export function createApp(deps: AppDeps): Hono {
     const id = c.req.param("id");
     const patch = check(ProductChangeSchema, await readJson(c));
     if (patch.status) {
-      const { status } = await read(id);
+      const product = await read(id);
+      const { status } = product;
       if (status === "sold" || status === "published") throw fail(409, `This product is ${status}, so its status cannot be changed`);
+      const reason = patch.status === "discarded" ? whyInUse(product) : null;
+      if (reason) throw fail(409, reason);
     }
     return c.json(forPage(changed(await store.patch(id, patch))));
   });
@@ -362,9 +365,17 @@ function isOwnRead(url: string, site: string | undefined): boolean {
 }
 
 function whyKept(product: Product): string | null {
+  if (product.status === "discarded") {
+    return "This product was thrown away and stays as a record. Bring it back first if you want to delete it.";
+  }
   if (product.status !== "draft" && product.status !== "ready") {
     return `This product is ${product.status}. Only drafts and ready products can be deleted.`;
   }
+  return whyInUse(product);
+}
+
+/** Why it can be neither deleted nor thrown away: it is being published, or people may see it online. */
+function whyInUse(product: Product): string | null {
   if (product.claim) return `This product is being published by ${product.claim.by ?? "somebody"}.`;
   if (product.listings.some(({ status }) => status === "published" || status === "check")) {
     return "This product is or may be online. Take its listing down first.";
