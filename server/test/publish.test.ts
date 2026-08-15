@@ -325,6 +325,13 @@ describe("losing the claim while filling in", () => {
     expect(store.row().claim).toBeNull();
   });
 
+  it("refuses a product that was thrown away", async () => {
+    store.row().status = "discarded";
+    await expect(publisher.publish("p1", "kleinanzeigen")).rejects.toThrow(/thrown away/);
+    expect(form.steps).toEqual([]);
+    expect(store.row().claim).toBeNull();
+  });
+
   it.each([false, true])("goes no further when the product was sold meanwhile (stop mode: %s)", async (stop) => {
     settings.stop_before_submit = stop;
     form.onFill = () => void (store.row().status = "sold");

@@ -252,6 +252,27 @@ describe("products", () => {
     },
   );
 
+  it("throws a product away and brings it back", async () => {
+    const { id } = await newProduct("ready");
+    const change = (status: string) => call("PATCH", `/api/products/${id}`, { json: { status } });
+    expect(await (await change("discarded")).json()).toMatchObject({ status: "discarded", sale: null });
+    expect(await (await call("GET", "/api/products?status=discarded")).json()).toMatchObject([{ id }]);
+    expect(await (await change("ready")).json()).toMatchObject({ status: "ready" });
+  });
+
+  it.each(["published", "check"] as const)("does not throw away a product with a %s listing", async (status) => {
+    const { id } = await newProduct("ready");
+    await store.patchListing(id, "vinted", { status });
+    expect((await call("PATCH", `/api/products/${id}`, { json: { status: "discarded" } })).status).toBe(409);
+    expect((await store.get(id))!.status).toBe("ready");
+  });
+
+  it("does not throw away a product that is being published", async () => {
+    const { id } = await newProduct("ready");
+    await store.setClaim(id, { by: "Mia", since: new Date().toISOString(), platform: "vinted" });
+    expect((await call("PATCH", `/api/products/${id}`, { json: { status: "discarded" } })).status).toBe(409);
+  });
+
   it.each(["sold", "published"] as const)("does not turn a %s product back into a draft", async (status) => {
     const { id } = await newProduct(status);
     expect((await call("PATCH", `/api/products/${id}`, { json: { status: "draft" } })).status).toBe(409);

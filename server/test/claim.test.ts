@@ -96,6 +96,12 @@ describe("confirmStillMine", () => {
     await expect(confirmStillMine(store, "p1", "Ben", "kleinanzeigen")).rejects.toThrow(/sold/);
   });
 
+  it("throws when the product was thrown away meanwhile", async () => {
+    store.row().claim = claimOf("Ben");
+    store.row().status = "discarded";
+    await expect(confirmStillMine(store, "p1", "Ben", "kleinanzeigen")).rejects.toThrow(/thrown away/);
+  });
+
   it("throws when the listing may be online by now", async () => {
     store.row().claim = claimOf("Ben");
     store.listing("kleinanzeigen").status = "check";
