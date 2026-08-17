@@ -114,6 +114,7 @@ export const GUIDE_NOTES: GuideNote[] = [
     title: "Deleting",
     body: [
       "Drafts and ready products can be deleted. They go to the Notion trash, where you can restore them for a while.",
+      "If you threw a product away without selling it, press Thrown away. It keeps its photos and texts, is not counted as a sale, and Bring back undoes it. A product that is online has to be taken down first.",
       "Sold products stay as your record of sales, and a product that is or may be online has to be taken down first.",
     ],
   },

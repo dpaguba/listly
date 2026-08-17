@@ -1,4 +1,4 @@
-export type ProductStatus = "draft" | "ready" | "published" | "sold" | "archived";
+export type ProductStatus = "draft" | "ready" | "published" | "sold" | "discarded" | "archived";
 export type ListingPlatform = "kleinanzeigen" | "vinted";
 /** "check": it may be online, a person has to look. */
 export type ListingStatus = "pending" | "published" | "check" | "failed" | "sold";
@@ -140,7 +140,7 @@ export type ProductPatch = Partial<
     Product,
     "title" | "price_cents" | "condition" | "brand" | "category" | "color" | "size" | "material" | "notes"
   >
->;
+> & { status?: "draft" | "ready" | "discarded" };
 
 export type ListingPatch = Partial<Pick<Listing, "title" | "description" | "category_path" | "price_type">>;
 
@@ -185,6 +185,7 @@ export const STATUS_LABELS: Record<ProductStatus, string> = {
   ready: "Ready",
   published: "Published",
   sold: "Sold",
+  discarded: "Thrown away",
   archived: "Archived",
 };
 
@@ -202,4 +203,5 @@ export const STATUS_FILTERS: { value: ProductStatus | ""; label: string }[] = [
   { value: "ready", label: STATUS_LABELS.ready },
   { value: "published", label: STATUS_LABELS.published },
   { value: "sold", label: STATUS_LABELS.sold },
+  { value: "discarded", label: STATUS_LABELS.discarded },
 ];

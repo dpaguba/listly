@@ -374,6 +374,9 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     return changeListing(() => releaseClaim(id));
   };
 
+  const discard = () => changeListing(() => patchProduct(id, { status: "discarded" }));
+  const bringBack = () => changeListing(() => patchProduct(id, { status: product.title ? "ready" : "draft" }));
+
   const isBusy = busy !== null;
   /** This computer is at it. Closing the browser tab is the way to end that. */
   const publishingHere = product.publishing !== null && product.publishing.state !== "error";
@@ -432,6 +435,16 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
         <button onClick={() => setSelling(true)} disabled={isBusy || product.claim !== null || selling}>
           {product.status === "sold" ? "Edit sale" : "Sold"}
         </button>
+        {canDiscard(product) && (
+          <button onClick={discard} disabled={isBusy || selling}>
+            Thrown away
+          </button>
+        )}
+        {product.status === "discarded" && (
+          <button onClick={bringBack} disabled={isBusy || selling}>
+            Bring back
+          </button>
+        )}
         <div className="spacer" />
         {canDelete(product) && (
           <button className="danger" onClick={() => setConfirmDelete(true)} disabled={isBusy}>
@@ -440,6 +453,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
         )}
       </div>
 
+      {product.status === "discarded" && <p>Thrown away without a sale. It stays here as a record.</p>}
       {product.status === "sold" && <p>{describeSale(product.sale)}</p>}
 
       {selling && <SoldDialog product={product} onSave={saveSale} onCancel={closeSale} onDirty={enterSale} />}
@@ -532,7 +546,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
           platform={platform}
           listing={product.listings.find((listing) => listing.platform === platform)}
           progress={product.publishing?.platform === platform ? product.publishing : null}
-          canPublish={product.status !== "sold"}
+          canPublish={product.status !== "sold" && product.status !== "discarded"}
           disabled={isBusy || product.claim !== null}
           stopBeforeSubmit={stopBeforeSubmit}
           onPublish={() => publish(platform)}
@@ -608,10 +622,18 @@ function parseCents(text: string): number | null {
 
 /** The same rule as on the server, which has the last word. */
 function canDelete(product: Product): boolean {
+  return (product.status === "draft" || product.status === "ready") && !isInUse(product);
+}
+
+function canDiscard(product: Product): boolean {
+  return !["sold", "published", "discarded"].includes(product.status) && !isInUse(product);
+}
+
+/** Being published, or perhaps visible to buyers. */
+function isInUse(product: Product): boolean {
   return (
-    (product.status === "draft" || product.status === "ready") &&
-    !product.claim &&
-    product.listings.every(({ status }) => status !== "published" && status !== "check")
+    product.claim !== null ||
+    product.listings.some(({ status }) => status === "published" || status === "check")
   );
 }
 

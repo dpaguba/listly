@@ -402,6 +402,7 @@ button.card:hover:not(:disabled) {
   color: var(--warning);
   border-color: var(--warning);
 }
+.pill.discarded,
 .pill.archived {
   opacity: 0.5;
 }
