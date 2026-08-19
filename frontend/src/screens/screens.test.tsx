@@ -910,3 +910,32 @@ describe("selling", () => {
     expect(hasUnsaved()).toBe(false);
   });
 });
+
+describe("throwing away", () => {
+  const button = (name: string) => screen.queryByRole("button", { name });
+
+  it("marks the product and can undo it", async () => {
+    openProduct(product({ status: "ready" }));
+    api.patchProduct.mockImplementation(async (_id: string, patch: Partial<Product>) => (stored = { ...stored, ...patch }));
+
+    await userEvent.click(button("Thrown away")!);
+    expect(api.patchProduct).toHaveBeenLastCalledWith("p1", { status: "discarded" });
+    expect(await screen.findByText(/without a sale/)).toBeInTheDocument();
+    expect(button("Delete")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Publish/ })).not.toBeInTheDocument();
+
+    await userEvent.click(button("Bring back")!);
+    expect(api.patchProduct).toHaveBeenLastCalledWith("p1", { status: "ready" });
+    await waitFor(() => expect(button("Thrown away")).toBeInTheDocument());
+  });
+
+  it.each([
+    ["sold", product({ status: "sold" })],
+    ["published", product({ status: "published" })],
+    ["possibly online", withListing({ status: "check" })],
+    ["being published", product({ claim: { by: "Mia", since: null, platform: null } })],
+  ])("is not offered for a product that is %s", (_name, shown) => {
+    openProduct(shown);
+    expect(button("Thrown away")).not.toBeInTheDocument();
+  });
+});
