@@ -163,6 +163,10 @@ One of you is publishing this product. If that mark stays although nobody is wor
 
 Listly does not remove single listings. Remove the listing on the platform, then press **Taken down**. After that you can publish the product again.
 
+**Thrown away**
+
+For things you got rid of without selling them. Take the listing down first if there is one, then press **Thrown away**. The product keeps its photos and texts and does not count as a sale. **Bring back** undoes it.
+
 **Sold**
 
 1. Press **Sold**.
