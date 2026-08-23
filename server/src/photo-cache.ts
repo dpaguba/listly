@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { access, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import sharp from "sharp";
 import type { Photo, Product, ProductStore } from "./model.js";
 import { isReadyToStore, normalizePhoto } from "./photos.js";
 
 const PARALLEL_DOWNLOADS = 4;
+const PARALLEL_THUMBNAILS = 4;
+/** Side of the square in pixels: twice the size of a card. It is in the file name, so another size
+ * makes new files. The browser keeps the old ones, which are then only a little blurred or too large. */
+const THUMBNAIL_SIDE = 560;
 
 /** Reads the product again, at most once however many photos ask. */
 type Reread = () => Promise<Product | null>;
@@ -14,9 +19,11 @@ export interface PhotoCache {
   ensureCached(product: Product): Promise<string[]>;
   /** Absolute path of one photo, or null when the product has no such photo. */
   pathFor(product: Product, key: string): Promise<string | null>;
+  /** The same for a small square WebP of that photo. */
+  thumbnailFor(product: Product, key: string): Promise<string | null>;
 }
 
-/** Photos from Notion kept as JPEG files named by their key. */
+/** Photos from Notion kept as JPEG files named by their key, with the thumbnails beside them. */
 export function createPhotoCache(options: {
   dir: string;
   store: Pick<ProductStore, "get">;
@@ -25,38 +32,58 @@ export function createPhotoCache(options: {
   const dir = path.resolve(options.dir);
   const running = new Map<string, Promise<string>>();
   const limit = limiter(PARALLEL_DOWNLOADS);
+  const limitThumbnails = limiter(PARALLEL_THUMBNAILS);
 
   function rereadOnce(id: string): Reread {
     let product: Promise<Product | null> | undefined;
     return () => (product ??= options.store.get(id));
   }
 
-  function cache(photo: Photo, reread: Reread): Promise<string> {
-    let job = running.get(photo.key);
+  /** The file, made only once however many ask for it at the same time. */
+  function once(name: string, make: (file: string) => Promise<string>): Promise<string> {
+    const file = path.join(dir, name);
+    let job = running.get(file);
     if (!job) {
-      job = save(photo, reread).finally(() => running.delete(photo.key));
-      running.set(photo.key, job);
+      job = exists(file)
+        .then((there) => (there ? file : make(file)))
+        .finally(() => running.delete(file));
+      running.set(file, job);
     }
     return job;
   }
 
-  async function save(photo: Photo, reread: Reread): Promise<string> {
-    const file = path.join(dir, `${photo.key}.jpg`);
-    if (await exists(file)) return file;
+  const cache = (photo: Photo, reread: Reread) => once(`${photo.key}.jpg`, (file) => save(file, photo, reread));
+
+  const thumbnail = (photo: Photo, reread: Reread) =>
+    once(`${photo.key}.${THUMBNAIL_SIDE}.webp`, async (file) => {
+      const original = await cache(photo, reread);
+      return limitThumbnails(async () => {
+        const small = await sharp(original, { failOn: "none" })
+          .resize({ width: THUMBNAIL_SIDE, height: THUMBNAIL_SIDE, fit: "cover", withoutEnlargement: true })
+          .webp({ quality: 74 })
+          .toBuffer();
+        return write(file, small);
+      });
+    });
+
+  function save(file: string, photo: Photo, reread: Reread): Promise<string> {
     return limit(async () => {
       const bytes = await download(photo, reread);
-      const jpeg = (await isReadyToStore(bytes)) ? bytes : await normalizePhoto(bytes, photo.name);
-      await mkdir(dir, { recursive: true });
-      // Renamed into place, so that a file under its final name is always complete.
-      const partial = `${file}.${randomUUID()}.part`;
-      try {
-        await writeFile(partial, jpeg);
-        await rename(partial, file);
-      } finally {
-        await rm(partial, { force: true });
-      }
-      return file;
+      return write(file, (await isReadyToStore(bytes)) ? bytes : await normalizePhoto(bytes, photo.name));
     });
+  }
+
+  /** Renamed into place, so that a file under its final name is always complete. */
+  async function write(file: string, bytes: Buffer): Promise<string> {
+    await mkdir(dir, { recursive: true });
+    const partial = `${file}.${randomUUID()}.part`;
+    try {
+      await writeFile(partial, bytes);
+      await rename(partial, file);
+    } finally {
+      await rm(partial, { force: true });
+    }
+    return file;
   }
 
   async function download(photo: Photo, reread: Reread): Promise<Buffer> {
@@ -98,6 +125,11 @@ export function createPhotoCache(options: {
     async pathFor(product, key) {
       const photo = product.photos.find((candidate) => candidate.key === key);
       return photo ? cache(photo, rereadOnce(product.id)) : null;
+    },
+
+    async thumbnailFor(product, key) {
+      const photo = product.photos.find((candidate) => candidate.key === key);
+      return photo ? thumbnail(photo, rereadOnce(product.id)) : null;
     },
   };
 }
