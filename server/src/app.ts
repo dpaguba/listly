@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { compress } from "hono/compress";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
@@ -23,14 +24,20 @@ import {
 } from "./model.js";
 import type { PhotoCache } from "./photo-cache.js";
 import { fillPhotoFolder } from "./photo-folder.js";
+import type { ProductList } from "./product-list.js";
 import { buildPrompt, draftChanges, parseDraft, type Draft } from "./prompt.js";
 import type { Publisher } from "./publish.js";
 import { alreadyRecorded, SaleInputSchema, saleUpdate } from "./record-sale.js";
 import { salesOf, summarize, yearsOf } from "./sales.js";
 import { SettingsSchema, type SettingsStore } from "./settings.js";
 
+const FOREVER = "max-age=31536000, immutable";
+
 export interface AppDeps {
+  /** For everything that decides or writes. It has to be the one of `products`. */
   store: ProductStore;
+  /** Kept in memory, only for showing. */
+  products: ProductList;
   photoCache: PhotoCache;
   normalizePhoto(input: Buffer, name: string): Promise<Buffer>;
   settings: SettingsStore;
@@ -110,6 +117,10 @@ export function createApp(deps: AppDeps): Hono {
   }
 
   app.use(ownPageOnly(deps.port, deps.devOrigins ?? []));
+  app.use("/api/*", async (c, next) => {
+    await next();
+    if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
+  });
   app.onError((error, c) => {
     const status = error instanceof HTTPException ? error.status : error instanceof RefusedError ? 409 : 500;
     return c.json({ error: messageFor(error) }, status);
@@ -124,8 +135,9 @@ export function createApp(deps: AppDeps): Hono {
 
   app.get("/api/products", async (c) => {
     const status = check(ProductStatusSchema.optional(), c.req.query("status") || undefined);
-    const products = await store.list(status);
-    return c.json(products.map(remember).map(forPage));
+    const products = await deps.products.read(freshness(c));
+    products.forEach(remember);
+    return c.json(products.filter((product) => !status || product.status === status).map(forPage));
   });
 
   app.post("/api/products", async (c) => {
@@ -168,17 +180,29 @@ export function createApp(deps: AppDeps): Hono {
     return c.json(forPage(changed(await store.addPhotos(id, await normalizeAll(files)))));
   });
 
-  app.get("/api/products/:id/photos/:key", async (c) => {
-    const { id, key } = c.req.param();
+  async function productWithPhoto(id: string, key: string): Promise<Product> {
     const last = await (known.get(id) ?? read(id));
     // A photo added in Notion since then shows up only after another read.
-    const product = last?.photos.some((photo) => photo.key === key) ? last : await read(id);
-    const file = await deps.photoCache.pathFor(product, key);
+    return last?.photos.some((photo) => photo.key === key) ? last : read(id);
+  }
+
+  async function sendPhoto(c: Context, file: string | null, type: string) {
     if (!file) throw fail(404, "This photo is no longer on the product");
     // The key belongs to one upload, so the picture behind it never changes.
-    c.header("Cache-Control", "private, max-age=31536000, immutable");
-    c.header("Content-Type", "image/jpeg");
+    c.header("Cache-Control", `private, ${FOREVER}`);
+    c.header("Content-Type", type);
     return c.body(new Uint8Array(await readFile(file)));
+  }
+
+  app.get("/api/products/:id/photos/:key", async (c) => {
+    const { id, key } = c.req.param();
+    return sendPhoto(c, await deps.photoCache.pathFor(await productWithPhoto(id, key), key), "image/jpeg");
+  });
+
+  // The only other size there is, so that nobody can fill the disk with sizes.
+  app.get("/api/products/:id/photos/:key/thumb", async (c) => {
+    const { id, key } = c.req.param();
+    return sendPhoto(c, await deps.photoCache.thumbnailFor(await productWithPhoto(id, key), key), "image/webp");
   });
 
   app.get("/api/products/:id/prompt", async (c) => {
@@ -236,7 +260,7 @@ export function createApp(deps: AppDeps): Hono {
 
   app.get("/api/sales", async (c) => {
     const asked = check(YearSchema, c.req.query("year") || undefined);
-    const products = await store.list();
+    const products = await deps.products.read(freshness(c));
     // The page shows their photos.
     products.forEach(remember);
     const years = yearsOf(products);
@@ -332,9 +356,23 @@ export function createApp(deps: AppDeps): Hono {
   app.all("/api/*", () => {
     throw fail(404, "There is no such address");
   });
-  if (deps.dirs.frontend) app.use(serveStatic({ root: deps.dirs.frontend }));
+  if (deps.dirs.frontend) servePage(app, deps.dirs.frontend);
 
   return app;
+}
+
+function servePage(app: Hono, root: string): void {
+  app.use("/assets/*", compress());
+  // The name of a built file contains a hash of its content.
+  app.use("/assets/*", serveStatic({ root, onFound: (_file, c) => c.header("Cache-Control", `public, ${FOREVER}`) }));
+  const index = serveStatic({ root, path: "index.html", onFound: (_file, c) => c.header("Cache-Control", "no-cache") });
+  // Every screen has an address of its own, and the page itself finds out which one it is.
+  app.use((c, next) => (c.req.path.includes(".") || c.req.path.startsWith("/assets/") ? next() : index(c, next)));
+}
+
+/** The page asks for a fresh list behind the one it already shows. */
+function freshness(c: Context): { fresh: boolean } {
+  return { fresh: c.req.query("fresh") === "1" };
 }
 
 /** Keeps other websites out. They can make this browser send requests here, and with a DNS trick

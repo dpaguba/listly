@@ -13,6 +13,7 @@ import { createNotionApi, NotionStore } from "./notion/store.js";
 import { OneAtATime } from "./one-at-a-time.js";
 import { createPhotoCache } from "./photo-cache.js";
 import { normalizePhoto } from "./photos.js";
+import { createProductList } from "./product-list.js";
 import { createPublisher } from "./publish.js";
 import { runServer } from "./run-server.js";
 import { createSettings } from "./settings.js";
@@ -25,7 +26,9 @@ async function main(dev: boolean): Promise<void> {
   const notion = { api: createNotionApi(notionToken), dataSourceId, queue: new RequestQueue() };
   await checkSchema(notion);
 
-  const store = new NotionStore(notion);
+  const products = createProductList(new NotionStore(notion));
+  // Its reads always go to Notion. Only the page gets the list kept in memory.
+  const { store } = products;
   const photoCache = createPhotoCache({ dir: DIRS.photoCache, store, fetch });
   const settings = createSettings(SETTINGS_FILE);
   const events = createProductEvents();
@@ -35,6 +38,7 @@ async function main(dev: boolean): Promise<void> {
   const deletion = createDeletion({ store, browser, work, events });
   const app = createApp({
     store,
+    products,
     photoCache,
     normalizePhoto,
     settings,
