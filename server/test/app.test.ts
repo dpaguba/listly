@@ -13,6 +13,7 @@ import { ProductStatusSchema, type ListingStatus, type ProductStatus } from "../
 import { RequestQueue } from "../src/notion/queue.js";
 import { NotionStore } from "../src/notion/store.js";
 import { createPhotoCache } from "../src/photo-cache.js";
+import { createProductList } from "../src/product-list.js";
 import type { Publisher } from "../src/publish.js";
 import { createSettings } from "../src/settings.js";
 import { apiError, FakeNotion } from "./fake-notion.js";
@@ -68,8 +69,10 @@ const openFolder = vi.fn(async (_folder: string) => {});
 const download = vi.fn(async (url: string) => new Response(new Uint8Array(notion.download(url)!)));
 
 function startApp() {
+  const products = createProductList(store);
   return createApp({
-    store,
+    store: products.store,
+    products,
     photoCache: createPhotoCache({ dir: path.join(dir, "cache"), store, fetch: download as unknown as typeof fetch }),
     normalizePhoto: async (input, name) => {
       if (input.toString() === "broken") throw new Error(`${name} is not a photo that can be read`);
@@ -288,6 +291,96 @@ describe("products", () => {
   });
 });
 
+describe("the list kept in memory", () => {
+  const titles = async (url: string) => ((await (await call("GET", url)).json()) as { title: string }[]).map(({ title }) => title);
+
+  it("answers from memory, and from Notion when asked for a fresh one", async () => {
+    const { id } = await newProduct();
+    expect(await titles("/api/products")).toEqual(["Lamp"]);
+    // Somebody else writes to Notion, past this server.
+    await store.patch(id, { title: "Lampe" });
+    expect(await titles("/api/products")).toEqual(["Lamp"]);
+    expect(notion.count("dataSources.query")).toBe(1);
+    expect(await titles("/api/products?fresh=1")).toEqual(["Lampe"]);
+    expect(await titles("/api/products")).toEqual(["Lampe"]);
+  });
+
+  it("has the changes made here at once", async () => {
+    const { id } = await newProduct();
+    await call("GET", "/api/products");
+    await call("PATCH", `/api/products/${id}`, { json: { title: "Lampe" } });
+    expect(await titles("/api/products")).toEqual(["Lampe"]);
+    await call("DELETE", `/api/products/${id}`);
+    expect(await titles("/api/products")).toEqual([]);
+    expect(notion.count("dataSources.query")).toBe(1);
+  });
+
+  it("feeds the sales too", async () => {
+    const { id } = await newProduct("ready");
+    await call("GET", "/api/products");
+    const sale = { edit: false, price_cents: 500, date: "2026-03-05", platform: "vinted", sold_by: "Mia" };
+    await call("POST", `/api/products/${id}/sale`, { json: sale });
+    expect(await (await call("GET", "/api/sales")).json()).toMatchObject({ year_total_cents: 500 });
+    expect(notion.count("dataSources.query")).toBe(1);
+    await call("GET", "/api/sales?fresh=1");
+    expect(notion.count("dataSources.query")).toBe(2);
+  });
+
+  /** The list still shows an ordinary product when somebody else has changed it. */
+  it.each<[string, () => { claim?: object; status?: ProductStatus }, string, string, unknown]>([
+    ["records no second sale", () => ({ status: "sold" }), "POST", "/sale", { edit: false, price_cents: 500, date: "2026-03-05", platform: "vinted", sold_by: "Mia" }],
+    ["does not delete a sold product", () => ({ status: "sold" }), "DELETE", "", undefined],
+    ["does not throw away a sold product", () => ({ status: "sold" }), "PATCH", "", { status: "discarded" }],
+    ["deletes nothing that is being published", () => ({ claim: {} }), "DELETE", "", undefined],
+    ["records no sale while it is being published", () => ({ claim: {} }), "POST", "/sale", { edit: false, price_cents: 500, date: "2026-03-05", platform: "vinted", sold_by: "Mia" }],
+  ])("never decides: %s", async (_name, change, method, url, json) => {
+    const { id } = await newProduct("ready");
+    await call("GET", "/api/products");
+    const { status, claim } = change();
+    if (status) await store.patch(id, { status });
+    if (claim) await store.setClaim(id, { by: "Mia", since: "2026-12-24T10:00:00.000Z", platform: "vinted" });
+    const updates = notion.count("pages.update");
+    expect((await call(method, `/api/products/${id}${url}`, { json })).status).toBe(409);
+    expect(notion.count("pages.update")).toBe(updates);
+  });
+});
+
+describe("the page itself", () => {
+  const built = async (file: string, content: string) => {
+    await mkdir(path.join(dir, "dist", "assets"), { recursive: true });
+    await writeFile(path.join(dir, "dist", "assets", file), content);
+  };
+
+  it.each(["/", "/products/abc-123", "/sales?year=2025", "/settings"])("opens at %s, so that a reload works", async (url) => {
+    const response = await call("GET", url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toContain("text/html");
+    expect(response.headers.get("Cache-Control")).toBe("no-cache");
+    expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(await response.text()).toContain("<title>Listly</title>");
+  });
+
+  it("answers 404 for a missing file and for changes outside the API", async () => {
+    expect((await call("GET", "/assets/old-123.js")).status).toBe(404);
+    expect((await call("GET", "/favicon.ico")).status).toBe(404);
+    expect((await call("POST", "/sales")).status).toBe(404);
+  });
+
+  it("sends the built files compressed and lets the browser keep them", async () => {
+    await built("index-123.js", "const a = 1;\n".repeat(500));
+    const response = await call("GET", "/assets/index-123.js", { headers: { "Accept-Encoding": "gzip" } });
+    expect(response.headers.get("Content-Encoding")).toBe("gzip");
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect((await response.arrayBuffer()).byteLength).toBeLessThan(500);
+  });
+
+  it("lets the browser keep nothing of the API but photos", async () => {
+    expect((await call("GET", "/api/products")).headers.get("Cache-Control")).toBe("no-store");
+    expect((await call("GET", "/api/products/gone")).headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
 describe("deleting", () => {
   const remove = (id: string) => call("DELETE", `/api/products/${id}`);
 
@@ -379,6 +472,20 @@ describe("photos", () => {
   it("answers 404 for a photo the product does not have", async () => {
     const { id } = await newProduct();
     expect((await call("GET", `/api/products/${id}/photos/abc`)).status).toBe(404);
+    expect((await call("GET", `/api/products/${id}/photos/abc/thumb`)).status).toBe(404);
+  });
+
+  it("serves a small WebP for the grid, which the browser may keep, and no other size", async () => {
+    const { id, photos } = await newProduct("draft", jpegs.slice(0, 1));
+    const url = `/api/products/${id}/photos/${photos[0]!.key}`;
+    const response = await call("GET", `${url}/thumb`);
+    expect(response.headers.get("Content-Type")).toBe("image/webp");
+    expect(response.headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
+    expect((await sharp(Buffer.from(await response.arrayBuffer())).metadata()).format).toBe("webp");
+    expect((await call("GET", `${url}/300`)).status).toBe(404);
+    const files = await readdir(path.join(dir, "cache"));
+    await call("GET", `${url}/thumb?width=4000`);
+    expect(await readdir(path.join(dir, "cache"))).toEqual(files);
   });
 
   it("adds photos after the existing ones", async () => {
