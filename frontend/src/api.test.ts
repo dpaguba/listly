@@ -19,14 +19,23 @@ const lastRequest = () => {
 };
 
 describe("the API layer", () => {
-  it("lists all products, or those with one status", async () => {
+  it("lists the products as the server knows them, or fresh from Notion", async () => {
     answer([]);
     await api.listProducts();
     expect(lastRequest()).toMatchObject({ url: "/api/products", method: "GET" });
 
     answer([]);
-    await api.listProducts("sold");
-    expect(lastRequest().url).toBe("/api/products?status=sold");
+    await api.listProducts({ fresh: true });
+    expect(lastRequest().url).toBe("/api/products?fresh=1");
+  });
+
+  it("asks for the sales of a year, and for the small photo", async () => {
+    answer({});
+    await api.readSales(2025, { fresh: true });
+    expect(lastRequest().url).toBe("/api/sales?year=2025&fresh=1");
+    const photo = { key: "k1", name: "a.jpg" };
+    expect(api.photoUrl("p1", photo)).toBe("/api/products/p1/photos/k1");
+    expect(api.photoUrl("p1", photo, "thumb")).toBe("/api/products/p1/photos/k1/thumb");
   });
 
   it("reads a missing product as null", async () => {

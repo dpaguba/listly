@@ -5,7 +5,6 @@ import type {
   Photo,
   Product,
   ProductPatch,
-  ProductStatus,
   PromptForProduct,
   SaleInput,
   SalesReport,
@@ -44,8 +43,20 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return answer;
 }
 
-export function listProducts(status?: ProductStatus): Promise<Product[]> {
-  return request("GET", status ? `/products?status=${status}` : "/products");
+interface Freshness {
+  /** Read from Notion now, and not from what the server still knows. */
+  fresh?: boolean;
+}
+
+export function listProducts({ fresh }: Freshness = {}): Promise<Product[]> {
+  return request("GET", withQuery("/products", { fresh }));
+}
+
+function withQuery(path: string, { year, fresh }: Freshness & { year?: number }): string {
+  const query = new URLSearchParams();
+  if (year) query.set("year", String(year));
+  if (fresh) query.set("fresh", "1");
+  return query.size > 0 ? `${path}?${query}` : path;
 }
 
 /** Null when the product was deleted. */
@@ -74,8 +85,9 @@ export function removeProduct(id: string): Promise<void> {
   return request("DELETE", `/products/${id}`);
 }
 
-export function photoUrl(productId: string, photo: Photo): string {
-  return `/api/products/${productId}/photos/${photo.key}`;
+/** The photo itself, or a small square of it for lists. */
+export function photoUrl(productId: string, photo: Photo, size?: "thumb"): string {
+  return `/api/products/${productId}/photos/${photo.key}${size ? `/${size}` : ""}`;
 }
 
 export function promptForProduct(id: string): Promise<PromptForProduct> {
@@ -112,8 +124,8 @@ export function recordSale(id: string, sale: SaleInput): Promise<Product> {
   return request("POST", `/products/${id}/sale`, sale);
 }
 
-export function readSales(year?: number): Promise<SalesReport> {
-  return request("GET", year ? `/sales?year=${year}` : "/sales");
+export function readSales(year?: number, { fresh }: Freshness = {}): Promise<SalesReport> {
+  return request("GET", withQuery("/sales", { year, fresh }));
 }
 
 /** The person at this computer. */
