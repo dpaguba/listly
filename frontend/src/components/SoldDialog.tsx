@@ -6,6 +6,7 @@ import { formatAmount, formatEuros, parsePrice } from "../money";
 import { SALE_PLATFORM_LABELS, type Product, type SaleInput, type SalePlatform } from "../types";
 import { Dropdown } from "./Dropdown";
 import { TextField } from "./Field";
+import { Modal } from "./Modal";
 
 const PLATFORM_OPTIONS = (Object.keys(SALE_PLATFORM_LABELS) as SalePlatform[]).map((value) => ({
   value,
@@ -42,12 +43,9 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
   });
   const [seller, setSeller] = useState(recorded?.sold_by ?? "");
   const sellerTyped = useRef(false);
+  const dirty = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const form = useRef<HTMLFormElement>(null);
-  // The dialog can open below the edge of the window.
-  useEffect(() => form.current?.querySelector("input")?.focus(), []);
 
   useEffect(() => {
     if (editing) return;
@@ -63,6 +61,7 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
   const enter = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);
+      dirty.current = true;
       onDirty(true);
     };
   };
@@ -101,46 +100,53 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
 
   const title = editing ? "Edit sale" : "Sold";
 
+  const close = () => {
+    if (saving || (dirty.current && !window.confirm("The sale is not saved. Close it anyway?"))) return;
+    onCancel();
+  };
+
   return (
-    <form ref={form} className="platform-block sale-panel" role="dialog" aria-label={title} noValidate onSubmit={submit}>
-      <h3>{title}</h3>
-      <div className="sale-fields">
-        <TextField
-          label="Price you got (€)"
-          hint={asked === null ? undefined : `(asked ${formatEuros(asked)})`}
-          value={price}
-          onChange={enter(setPrice)}
-        />
-        <TextField label="Date" type="date" min={FIRST_DAY} max={today} value={date} onChange={enter(setDate)} />
-        <Dropdown
-          label="Platform"
-          value={platform}
-          options={PLATFORM_OPTIONS}
-          emptyLabel={editing && !recorded?.platform ? "Not recorded" : "Choose"}
-          onChange={enter((value: SalePlatform | null) => setPlatform(value ?? ""))}
-        />
-        <TextField
-          label="Sold by"
-          value={seller}
-          onChange={enter((value: string) => {
-            sellerTyped.current = true;
-            setSeller(value);
-          })}
-        />
-      </div>
-      {error && (
-        <div className="error" role="alert">
-          {error}
+    <Modal label={title} className="sale-dialog" onClose={close}>
+      <form noValidate onSubmit={submit}>
+        <h2>{title}</h2>
+        <div className="sale-fields">
+          <TextField
+            label="Price you got (€)"
+            hint={asked === null ? undefined : `(asked ${formatEuros(asked)})`}
+            value={price}
+            onChange={enter(setPrice)}
+          />
+          <TextField label="Date" type="date" min={FIRST_DAY} max={today} value={date} onChange={enter(setDate)} />
+          <Dropdown
+            label="Platform"
+            value={platform}
+            options={PLATFORM_OPTIONS}
+            emptyLabel={editing && !recorded?.platform ? "Not recorded" : "Choose"}
+            onChange={enter((value: SalePlatform | null) => setPlatform(value ?? ""))}
+          />
+          <TextField
+            label="Sold by"
+            value={seller}
+            onChange={enter((value: string) => {
+              sellerTyped.current = true;
+              setSeller(value);
+            })}
+          />
         </div>
-      )}
-      <div className="row">
-        <button type="submit" className="primary" disabled={saving}>
-          {saving ? "Saving…" : "Save"}
-        </button>
-        <button type="button" onClick={onCancel} disabled={saving}>
-          Cancel
-        </button>
-      </div>
-    </form>
+        {error && (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="actions">
+          <button type="button" onClick={onCancel} disabled={saving}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={saving}>
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

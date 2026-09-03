@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { GUIDE } from "../guide";
 import { markOnboardingDone } from "../onboarding";
@@ -13,6 +13,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [index, setIndex] = useState(0);
   const step = GUIDE[index]!;
   const last = index === GUIDE.length - 1;
+
+  // Each step is read out from its beginning.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [index]);
 
   const finish = () => {
     markOnboardingDone();
@@ -34,7 +38,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       <div className="onboarding-card">
         <Illustration kind={step.illustration} />
 
-        <h2 className="onboarding-title">{step.title}</h2>
+        <h2 className="onboarding-title" ref={heading} tabIndex={-1}>{step.title}</h2>
         {step.body.map((paragraph) => (
           <p key={paragraph} className="onboarding-body">
             {paragraph}
@@ -47,11 +51,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           ))}
         </div>
 
-        <div className="row onboarding-actions">
-          <button className="link-out" onClick={finish}>
+        <div className="onboarding-actions">
+          <button className="quiet" onClick={finish}>
             Skip
           </button>
-          <div className="spacer" />
           {index > 0 && <button onClick={() => setIndex(index - 1)}>Back</button>}
           {last ? (
             <button className="primary" onClick={finish}>

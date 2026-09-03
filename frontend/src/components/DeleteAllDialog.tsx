@@ -33,7 +33,7 @@ export function DeleteAllDialog({ state }: { state: DeletionState }) {
   return (
     <div
       ref={panel}
-      className="platform-block delete-all"
+      className="panel delete-all"
       role="dialog"
       aria-label="Delete all Kleinanzeigen ads"
       tabIndex={-1}
@@ -122,8 +122,8 @@ function Confirmation({
       <Undeletable ads={others} />
       <TextField label={`To delete all ${deletable.length}, type their number`} value={typed} onChange={setTyped} />
       {typed.trim() && !right && <p className="muted">That is not the number of ads in the list.</p>}
-      <div className="row">
-        <button className="danger" onClick={start} disabled={!right || starting}>
+      <div className="actions">
+        <button className="danger solid" onClick={start} disabled={!right || starting}>
           Delete all ads
         </button>
         <button onClick={onCancel} disabled={starting}>

@@ -1,4 +1,7 @@
+import { Modal } from "./Modal";
+
 interface ConfirmDialogProps {
+  title?: string;
   message: string;
   confirmLabel?: string;
   cancelLabel?: string;
@@ -8,7 +11,9 @@ interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
+/** A question before something that is hard to undo. It starts at Cancel. */
 export function ConfirmDialog({
+  title = "Are you sure?",
   message,
   confirmLabel = "Yes",
   cancelLabel = "Cancel",
@@ -18,15 +23,17 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   return (
-    <div className="confirm-bar" role="alertdialog" aria-live="assertive">
-      <span>{message}</span>
-      <div className="spacer" />
-      <button className="danger" onClick={onConfirm} disabled={busy}>
-        {busy ? busyLabel : confirmLabel}
-      </button>
-      <button onClick={onCancel} disabled={busy}>
-        {cancelLabel}
-      </button>
-    </div>
+    <Modal role="alertdialog" label={title} className="confirm" onClose={() => !busy && onCancel()}>
+      <h2>{title}</h2>
+      <p>{message}</p>
+      <div className="actions">
+        <button onClick={onCancel} disabled={busy} data-autofocus>
+          {cancelLabel}
+        </button>
+        <button className="danger solid" onClick={onConfirm} disabled={busy}>
+          {busy ? busyLabel : confirmLabel}
+        </button>
+      </div>
+    </Modal>
   );
 }

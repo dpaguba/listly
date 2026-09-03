@@ -17,6 +17,7 @@ export function shouldDropUp(spaceBelow: number, spaceAbove: number): boolean {
 interface DropdownProps<T extends string> {
   label: string;
   hint?: string;
+  invalid?: boolean;
   value: T | "";
   options: { value: T; label: string }[];
   onChange: (value: T | null) => void;
@@ -31,12 +32,15 @@ interface DropdownProps<T extends string> {
 export function Dropdown<T extends string>({
   label,
   hint,
+  invalid,
   value,
   options,
   onChange,
   emptyLabel = "Not set",
 }: DropdownProps<T>) {
   const labelId = useId();
+  const listId = useId();
+  const optionId = (index: number) => `${listId}-${index}`;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [dropUp, setDropUp] = useState(false);
@@ -114,13 +118,16 @@ export function Dropdown<T extends string>({
         event.preventDefault();
         setActive(entries.length - 1);
         break;
+      case "Tab":
+        setOpen(false);
+        break;
       default:
         break;
     }
   };
 
   return (
-    <div>
+    <div className="field">
       <span className="field-label" id={labelId}>
         {label}
         {hint && <span className="muted field-hint">{hint}</span>}
@@ -133,7 +140,10 @@ export function Dropdown<T extends string>({
           role="combobox"
           aria-labelledby={labelId}
           aria-expanded={open}
+          aria-invalid={invalid || undefined}
           aria-haspopup="listbox"
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={open ? optionId(active) : undefined}
           onClick={() => (open ? dismiss() : show())}
           onKeyDown={onKeyDown}
         >
@@ -143,6 +153,7 @@ export function Dropdown<T extends string>({
 
         {open && (
           <ul
+            id={listId}
             className={`dropdown-list${dropUp ? " above" : ""}`}
             style={{ maxHeight: LIST_MAX_HEIGHT }}
             role="listbox"
@@ -151,6 +162,7 @@ export function Dropdown<T extends string>({
             {entries.map((entry, index) => (
               <li
                 key={entry.value ?? "__empty"}
+                id={optionId(index)}
                 role="option"
                 aria-selected={(entry.value ?? "") === value}
                 className={[

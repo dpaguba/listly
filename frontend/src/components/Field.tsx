@@ -3,6 +3,8 @@ import { useId } from "react";
 interface FieldBaseProps {
   label: string;
   hint?: string;
+  /** Whether what it holds is wrong or could not be saved. The reason is told elsewhere. */
+  invalid?: boolean;
 }
 
 interface TextFieldProps extends FieldBaseProps {
@@ -19,6 +21,7 @@ interface TextFieldProps extends FieldBaseProps {
 export function TextField({
   label,
   hint,
+  invalid,
   type = "text",
   min,
   max,
@@ -29,7 +32,7 @@ export function TextField({
 }: TextFieldProps) {
   const id = useId();
   return (
-    <div>
+    <div className="field">
       <label htmlFor={id}>
         {label}
         {hint && <span className="muted field-hint">{hint}</span>}
@@ -40,6 +43,7 @@ export function TextField({
         min={min}
         max={max}
         value={value ?? ""}
+        aria-invalid={invalid || undefined}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         onBlur={(event) => onCommit?.(event.target.value)}
@@ -61,6 +65,7 @@ interface TextAreaProps extends FieldBaseProps {
 export function TextArea({
   label,
   hint,
+  invalid,
   rows = 4,
   value,
   onChange,
@@ -71,7 +76,7 @@ export function TextArea({
 }: TextAreaProps) {
   const id = useId();
   return (
-    <div>
+    <div className="field">
       <label htmlFor={id}>
         {label}
         {hint && <span className="muted field-hint">{hint}</span>}
@@ -80,6 +85,7 @@ export function TextArea({
         id={id}
         rows={rows}
         value={value}
+        aria-invalid={invalid || undefined}
         placeholder={placeholder}
         className={className}
         readOnly={readOnly}
