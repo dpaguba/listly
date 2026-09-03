@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
 import { applyTheme, storedTheme } from "./theme";
+import "@fontsource-variable/schibsted-grotesk/wght.css";
+import "./tokens.css";
 import "./styles.css";
 
 applyTheme(storedTheme());

@@ -1,0 +1,92 @@
+/* Everything that carries the look: colour, type, space, radius, shadow and motion.
+ * styles.css uses only these. Petrol is the one accent. Green, amber and red mean a status. */
+:root {
+  --font: "Schibsted Grotesk Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-code: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+
+  --text-xs: 0.8125rem;
+  --text-s: 0.875rem;
+  --text-m: 1rem;
+  --text-l: 1.1875rem;
+  --text-xl: 1.625rem;
+  --text-2xl: 2.125rem;
+  --text-3xl: 3.25rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 16px;
+
+  --control: 44px;
+
+  --fast: 120ms;
+  --normal: 180ms;
+  --slow: 240ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* The price tag is paper in both themes. */
+  --paper: #ffffff;
+  --paper-text: #14201f;
+}
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1415;
+  --surface: #172021;
+  --raised: #1f2a2c;
+  --hover: #273436;
+  --line: #2b383a;
+  --line-strong: #6d7f82;
+  --text: #e8eeee;
+  --muted: #9dadaf;
+  --accent: #74c8d9;
+  --accent-hover: #98dae7;
+  --on-accent: #06242b;
+  --accent-wash: #16343b;
+  --success: #7dd3a0;
+  --success-wash: #17321f;
+  --warning: #ecbd72;
+  --warning-wash: #372a12;
+  --danger: #ff968c;
+  --danger-strong: #ffaaa2;
+  --on-danger: #3b0d09;
+  --danger-wash: #3c201d;
+  --backdrop: rgb(4 8 9 / 0.72);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-high: 0 16px 48px rgb(0 0 0 / 0.55);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f1f4f4;
+  --surface: #ffffff;
+  --raised: #e8eded;
+  --hover: #dde4e4;
+  --line: #d6dede;
+  --line-strong: #7b8b8e;
+  --text: #142021;
+  --muted: #516063;
+  --accent: #0b6478;
+  --accent-hover: #084d5d;
+  --on-accent: #ffffff;
+  --accent-wash: #dceef2;
+  --success: #176638;
+  --success-wash: #dcf0e3;
+  --warning: #7a4b00;
+  --warning-wash: #fbecd0;
+  --danger: #ab211a;
+  --danger-strong: #8c1812;
+  --on-danger: #ffffff;
+  --danger-wash: #fbe3e1;
+  --backdrop: rgb(16 28 30 / 0.5);
+  --shadow: 0 1px 2px rgb(20 32 33 / 0.08);
+  --shadow-high: 0 16px 48px rgb(20 32 33 / 0.22);
+}
