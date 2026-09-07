@@ -1,30 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { messageOf, readProduct, watchDeletion } from "./api";
+import { watchDeletion } from "./api";
+import { CacheProvider, createCache } from "./cache";
 import { Banner, type BannerMessage } from "./components/Banner";
 import { DeleteAllDialog } from "./components/DeleteAllDialog";
+import { Icon, Mark } from "./components/Icon";
+import { Link } from "./components/Link";
 import { Onboarding } from "./components/Onboarding";
 import { forgetOnboarding, onboardingDone } from "./onboarding";
 import { hasUnsaved, leaveQuestion, pendingSaves, whenIdle } from "./pending";
+import { goBack, navigate, scrollOf, setGuard, usePlace, type Place } from "./router";
+import { productPath, routeOf } from "./routes";
 import { GuideScreen } from "./screens/Guide";
 import { List } from "./screens/List";
 import { NewProduct } from "./screens/New";
-import { ProductScreen } from "./screens/Product";
+import { ProductPage } from "./screens/ProductPage";
 import { Sales } from "./screens/Sales";
 import { SettingsScreen } from "./screens/Settings";
-import type { DeletionState, Product } from "./types";
+import type { DeletionState } from "./types";
 
-type View =
-  | { screen: "list" }
-  | { screen: "new" }
-  | { screen: "sales" }
-  | { screen: "settings" }
-  | { screen: "guide" }
-  | { screen: "product"; id: string };
+const NAVIGATION = [
+  { path: "/", label: "All products" },
+  { path: "/sales", label: "Sales" },
+  { path: "/guide", label: "How it works" },
+  { path: "/settings", label: "Settings" },
+];
 
 export function App() {
-  const [view, setView] = useState<View>({ screen: "list" });
-  const [product, setProduct] = useState<Product | null>(null);
+  const place = usePlace();
+  const route = routeOf(place.path);
+  const [cache] = useState(createCache);
   const [message, setMessage] = useState<BannerMessage>(null);
   /** Shown on every screen, as it goes on whatever the person does meanwhile. */
   const [deletion, setDeletion] = useState<DeletionState>({ phase: "idle", error: null });
@@ -33,101 +38,90 @@ export function App() {
   useEffect(() => watchDeletion(setDeletion), []);
 
   useEffect(() => {
+    const blocked = () => pendingSaves() > 0 || hasUnsaved();
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (pendingSaves() > 0 || hasUnsaved()) event.preventDefault();
+      if (blocked()) event.preventDefault();
     };
     window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    const removeGuard = setGuard({
+      blocked,
+      /** Waits until the saves of the screen are through, so that a failed one is still seen there. */
+      async ask(stillWanted) {
+        if (pendingSaves() > 0) {
+          setMessage({ kind: "ok", text: "Finishing a save…" });
+          await whenIdle();
+          setMessage(null);
+        }
+        if (!stillWanted()) return false;
+        return !hasUnsaved() || window.confirm(leaveQuestion());
+      },
+    });
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      removeGuard();
+    };
   }, []);
 
-  /** Leaves the screen once its saves are through, so that a failed one is still seen there. */
-  const go = async (next: View) => {
-    if (pendingSaves() > 0) {
-      setMessage({ kind: "ok", text: "Finishing a save…" });
-      await whenIdle();
-      setMessage(null);
-    }
-    if (hasUnsaved() && !window.confirm(leaveQuestion())) return;
-    setView(next);
-  };
-
-  useEffect(() => {
-    if (view.screen !== "product") {
-      setProduct(null);
-      return;
-    }
-    let cancelled = false;
-    readProduct(view.id)
-      .then((loaded) => {
-        if (cancelled) return;
-        if (loaded) setProduct(loaded);
-        else {
-          setMessage({ kind: "err", text: "That product is gone." });
-          setView({ screen: "list" });
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) setMessage({ kind: "err", text: messageOf(error) });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [view]);
+  useArrival(place);
 
   if (walkthrough) {
     return <Onboarding onDone={() => setWalkthrough(false)} />;
   }
 
+  const open = (id: string) => void navigate(productPath(id));
+  const back = () => void goBack("/");
+
   return (
-    <>
+    <CacheProvider value={cache}>
+      <a
+        className="skip"
+        href="#main"
+        onClick={(event) => {
+          event.preventDefault();
+          document.querySelector("main")?.focus();
+        }}
+      >
+        Skip to the content
+      </a>
       <header className="topbar">
-        <button className="brand" onClick={() => go({ screen: "list" })}>
+        <Link className="brand" href="/" aria-label="Listly, to all products">
+          <Mark />
           Listly
-        </button>
-        <nav>
-          <button className="link" onClick={() => go({ screen: "list" })}>
-            All products
-          </button>
-          <button className="link" onClick={() => go({ screen: "sales" })}>
-            Sales
-          </button>
-          <button className="link" onClick={() => go({ screen: "guide" })}>
-            How it works
-          </button>
-          <button className="link" onClick={() => go({ screen: "settings" })}>
-            Settings
-          </button>
-          <button className="cta" onClick={() => go({ screen: "new" })}>
-            New product
-          </button>
+        </Link>
+        <nav aria-label="Main">
+          {NAVIGATION.map(({ path, label }) => (
+            <Link key={path} href={path} aria-current={path === place.path ? "page" : undefined}>
+              {label}
+            </Link>
+          ))}
         </nav>
+        <Link className="btn primary cta" href="/new" aria-current={route.screen === "new" ? "page" : undefined}>
+          <Icon name="plus" />
+          New product
+        </Link>
       </header>
 
-      <main className="container">
-        <Banner message={message} onDismiss={() => setMessage(null)} />
+      <main id="main" className="container" tabIndex={-1}>
+        <Banner floating message={message} onDismiss={() => setMessage(null)} />
 
         <DeleteAllDialog state={deletion} />
 
-        {view.screen === "list" && (
-          <List onOpen={(id) => go({ screen: "product", id })} />
-        )}
+        {route.screen === "list" && <List onOpen={open} />}
 
-        {view.screen === "sales" && <Sales onOpen={(id) => go({ screen: "product", id })} />}
+        {route.screen === "sales" && <Sales onOpen={open} />}
 
-        {view.screen === "new" && (
+        {route.screen === "new" && (
           <NewProduct
-            onCreated={(id) => setView({ screen: "product", id })}
-            onCancel={() => go({ screen: "list" })}
+            onCreated={(id) => void navigate(productPath(id), { replace: true, force: true })}
+            onCancel={back}
           />
         )}
 
-        {view.screen === "settings" && (
-          <SettingsScreen onBack={() => go({ screen: "list" })} />
-        )}
+        {route.screen === "settings" && <SettingsScreen onBack={back} />}
 
-        {view.screen === "guide" && (
+        {route.screen === "guide" && (
           <GuideScreen
-            onBack={() => go({ screen: "list" })}
+            onBack={back}
             onReplay={() => {
               forgetOnboarding();
               setWalkthrough(true);
@@ -135,18 +129,37 @@ export function App() {
           />
         )}
 
-        {view.screen === "product" &&
-          (product ? (
-            <ProductScreen
-              key={product.id}
-              product={product}
-              onBack={() => go({ screen: "list" })}
-              onGone={() => setView({ screen: "list" })}
-            />
-          ) : (
-            <p className="muted">Loading…</p>
-          ))}
+        {route.screen === "product" && (
+          <ProductPage
+            key={route.id}
+            id={route.id}
+            onBack={back}
+            onGone={() => void navigate("/", { replace: true, force: true })}
+            onMissing={() => {
+              setMessage({ kind: "err", text: "That product is gone." });
+              void navigate("/", { replace: true, force: true });
+            }}
+          />
+        )}
       </main>
-    </>
+    </CacheProvider>
   );
+}
+
+/** Scrolls to where the screen was left, and moves the focus into a new screen. */
+function useArrival(place: Place): void {
+  const last = useRef(place.path);
+  useLayoutEffect(() => {
+    window.scrollTo(0, scrollOf(place));
+    if (last.current === place.path) return;
+    last.current = place.path;
+    const left = routeOf(place.previous ?? "/");
+    const opened =
+      place.how === "back" && left.screen === "product"
+        ? document.querySelector<HTMLElement>(`[data-product="${left.id}"]`)
+        : null;
+    (opened ?? document.querySelector<HTMLElement>("main h1") ?? document.querySelector("main"))?.focus({
+      preventScroll: true,
+    });
+  }, [place.path, place.key]);
 }

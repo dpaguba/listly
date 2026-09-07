@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { messageOf, photoUrl, readSales, watchProducts } from "../api";
-import { Banner, type BannerMessage } from "../components/Banner";
+import { photoUrl, watchProducts } from "../api";
+import { useCache, useSales } from "../cache";
+import { Icon } from "../components/Icon";
+import { Link } from "../components/Link";
+import { SalesSkeleton } from "../components/Skeleton";
 import { formatDay, monthName } from "../dates";
+import { useOnReturn, useTitle } from "../hooks";
 import { formatEuros } from "../money";
+import { navigate, usePlace } from "../router";
+import { productPath } from "../routes";
 import { SALE_PLATFORM_LABELS, type SalesReport, type SoldItem } from "../types";
 
 interface SalesProps {
@@ -11,68 +17,103 @@ interface SalesProps {
 }
 
 export function Sales({ onOpen }: SalesProps) {
+  const { search } = usePlace();
+  const cache = useCache();
+  const asked = /^\d{4}$/.exec(new URLSearchParams(search).get("year") ?? "")?.[0];
   /** Null is the newest year with sales, which the server knows. */
-  const [chosen, setChosen] = useState<number | null>(null);
-  const [report, setReport] = useState<SalesReport | null>(null);
-  const [message, setMessage] = useState<BannerMessage>(null);
+  const chosen = asked ? Number(asked) : null;
+  const { data, error, refreshing } = useSales(cache, chosen);
+  /** Stays, greyed out, while another year is read. */
+  const [last, setLast] = useState(data);
+  if (data && data !== last) setLast(data);
+  const report = data ?? last;
+  const visited = useRef(false);
+
+  useTitle("Sales");
 
   useEffect(() => {
-    let latest = 0;
-    const load = () => {
-      const started = ++latest;
-      readSales(chosen ?? undefined)
-        .then((loaded) => {
-          if (started !== latest) return;
-          setReport(loaded);
-          setMessage(null);
-        })
-        .catch((error) => {
-          if (started === latest) setMessage({ kind: "err", text: messageOf(error) });
-        });
-    };
-    load();
-    const stop = watchProducts(load);
-    return () => {
-      latest = -1;
-      stop();
-    };
-  }, [chosen]);
+    // The visit brings the server up to date, so that another year needs no fresh read of its own.
+    if (visited.current) cache.reloadSales(chosen);
+    else cache.visitSales(chosen);
+    visited.current = true;
+    return watchProducts((id) => (id === null ? cache.refreshSales(chosen) : cache.reloadSales(chosen)));
+  }, [cache, chosen]);
+  useOnReturn(() => cache.refreshSales(chosen));
 
   return (
-    <>
-      <h1>Sales</h1>
-      <Banner message={message} onDismiss={() => setMessage(null)} />
-      {report ? <Report report={report} onYear={setChosen} onOpen={onOpen} /> : !message && <p className="muted">Loading…</p>}
-    </>
+    <div className="narrow sales-page">
+      <div className="page-head">
+        <h1 tabIndex={-1}>Sales</h1>
+        <p className={refreshing && data ? "updating on" : "updating"} aria-hidden="true">
+          Updating
+        </p>
+        {report && report.years.length > 0 && (
+          <div className="filters" role="group" aria-label="Year">
+            {report.years.map((each) => (
+              <button
+                key={each}
+                className="filter"
+                aria-pressed={each === (chosen ?? report.year)}
+                onClick={() => void navigate(`/sales?year=${each}`)}
+              >
+                {each}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <div className={report ? "banner error" : "empty failed"} role="alert">
+          <span>{report ? `These numbers may be out of date. ${error}` : error}</span>
+          <button onClick={() => cache.refreshSales(chosen)} disabled={refreshing}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {report ? (
+        <div className={data ? "report" : "report old"} aria-busy={!data}>
+          <Report report={report} onOpen={onOpen} />
+        </div>
+      ) : (
+        !error && <SalesSkeleton />
+      )}
+    </div>
   );
 }
 
-function Report({ report, onYear, onOpen }: { report: SalesReport; onYear: (year: number) => void; onOpen: (id: string) => void }) {
+function Report({ report, onOpen }: { report: SalesReport; onOpen: (id: string) => void }) {
   const { years, year, months, year_total_cents, year_count, sales, undated } = report;
-  if (years.length === 0 && undated.length === 0) return <p className="muted">Nothing sold yet.</p>;
+  if (years.length === 0 && undated.length === 0) {
+    return (
+      <div className="empty">
+        <Icon name="photo" />
+        <h2>Nothing sold yet</h2>
+        <p className="muted">When you sell something, press Sold on its page. It is counted here.</p>
+      </div>
+    );
+  }
 
   const unpriced = [...sales, ...undated].filter(({ price_cents }) => price_cents === null).length;
+  const priced = sales.filter(({ price_cents }) => price_cents !== null).length;
+  const best = Math.max(...months.map(({ total_cents }) => total_cents));
 
   return (
     <>
-      <div className="toolbar">
-        {years.map((each) => (
-          <button
-            key={each}
-            className={each === year ? "selected" : undefined}
-            aria-pressed={each === year}
-            onClick={() => onYear(each)}
-          >
-            {each}
-          </button>
-        ))}
-      </div>
-
       {year !== null && (
-        <p className="sales-total">
-          <strong>{formatEuros(year_total_cents)}</strong>
-          <span className="muted">{count(year_count, "item")} sold</span>
-        </p>
+        <div className="totals">
+          <p className="total">
+            <strong>{formatEuros(year_total_cents)}</strong>
+            <span>{count(year_count, "item")} sold</span>
+          </p>
+          {priced > 1 && (
+            <p className="total small">
+              <strong>{formatEuros(Math.round(year_total_cents / priced))}</strong>
+              <span>on average</span>
+            </p>
+          )}
+        </div>
       )}
       {unpriced > 0 && (
         <p className="muted" role="note">
@@ -88,7 +129,7 @@ function Report({ report, onYear, onOpen }: { report: SalesReport; onYear: (year
       )}
 
       {months.length > 0 && (
-        <table className="sales-table" aria-label="Per month">
+        <table className="months" aria-label="Per month">
           <thead>
             <tr>
               <th>Month</th>
@@ -101,7 +142,14 @@ function Report({ report, onYear, onOpen }: { report: SalesReport; onYear: (year
               <tr key={month}>
                 <td>{monthName(month)}</td>
                 <td>{count}</td>
-                <td>{formatEuros(total_cents)}</td>
+                <td>
+                  <div className="month-total">
+                    <span className="bar" aria-hidden="true">
+                      <span style={{ width: `${best > 0 ? (total_cents / best) * 100 : 0}%` }} />
+                    </span>
+                    <span>{formatEuros(total_cents)}</span>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -121,8 +169,12 @@ function SaleList({ title, sales, onOpen }: { title: string; sales: SoldItem[]; 
       <ul className="sales-list">
         {sales.map((sale) => (
           <li key={sale.id}>
-            <button onClick={() => onOpen(sale.id)}>
-              <span className="thumb">{sale.photo && <img src={photoUrl(sale.id, sale.photo)} loading="lazy" alt="" />}</span>
+            <Link href={productPath(sale.id)} data-product={sale.id} onFollow={() => onOpen(sale.id)}>
+              <span className="thumb">
+                {sale.photo && (
+                  <img src={photoUrl(sale.id, sale.photo, "thumb")} width={560} height={560} loading="lazy" alt="" />
+                )}
+              </span>
               <span className="about">
                 <span className="title">{sale.title || "Untitled"}</span>
                 <span className="details">
@@ -131,10 +183,10 @@ function SaleList({ title, sales, onOpen }: { title: string; sales: SoldItem[]; 
                   <span>Sold by: {sale.sold_by ?? "not recorded"}</span>
                 </span>
               </span>
-              <span className="price">
+              <span className={sale.price_cents === null ? "price muted" : "price"}>
                 {sale.price_cents === null ? "Price: not recorded" : formatEuros(sale.price_cents)}
               </span>
-            </button>
+            </Link>
           </li>
         ))}
       </ul>

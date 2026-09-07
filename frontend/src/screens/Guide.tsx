@@ -1,4 +1,5 @@
 import { Illustration } from "../components/Illustration";
+import { useTitle } from "../hooks";
 import { GUIDE, GUIDE_NOTES } from "../guide";
 
 interface GuideScreenProps {
@@ -7,11 +8,12 @@ interface GuideScreenProps {
 }
 
 export function GuideScreen({ onBack, onReplay }: GuideScreenProps) {
+  useTitle("How it works");
+
   return (
-    <>
-      <div className="row editor-header">
-        <h1 className="editor-title">How it works</h1>
-        <div className="spacer" />
+    <div className="narrow guide">
+      <div className="page-head">
+        <h1 tabIndex={-1}>How it works</h1>
         <button onClick={onReplay}>Show the walkthrough again</button>
         <button onClick={onBack}>Back</button>
       </div>
@@ -39,7 +41,7 @@ export function GuideScreen({ onBack, onReplay }: GuideScreenProps) {
 
       <h2>Worth knowing</h2>
       {GUIDE_NOTES.map((note) => (
-        <section className="platform-block guide-note" key={note.title}>
+        <section className="guide-note" key={note.title}>
           <h3>{note.title}</h3>
           {note.body.map((paragraph) => (
             <p key={paragraph} className="muted">
@@ -48,6 +50,6 @@ export function GuideScreen({ onBack, onReplay }: GuideScreenProps) {
           ))}
         </section>
       ))}
-    </>
+    </div>
   );
 }

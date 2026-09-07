@@ -78,7 +78,7 @@ export const GUIDE_NOTES: GuideNote[] = [
     title: "Two people, one list",
     body: [
       "Listly saves a field when you leave it, and only that field. If you both change the same field, the later save wins.",
-      "A change made on the other computer shows up when you open the product or the list again.",
+      "A change made on the other computer shows up when you open the product or the list again, or come back to this window.",
     ],
   },
   {

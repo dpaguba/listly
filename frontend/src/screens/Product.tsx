@@ -7,7 +7,6 @@ import {
   messageOf,
   openPhotoFolder,
   patchProduct,
-  photoUrl,
   promptForProduct,
   publishProduct,
   readProduct,
@@ -18,15 +17,21 @@ import {
   saveListing,
   watchProducts,
 } from "../api";
+import { useCache } from "../cache";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Dropdown } from "../components/Dropdown";
 import { TextArea, TextField } from "../components/Field";
+import { Gallery } from "../components/Gallery";
+import { Icon } from "../components/Icon";
 import { PlatformBlock } from "../components/PlatformBlock";
+import { PriceTag } from "../components/PriceTag";
 import { SoldDialog } from "../components/SoldDialog";
 import { ProductStatusPill } from "../components/StatusPill";
 import { formatDay, saleDay } from "../dates";
+import { useOnReturn, useTitle } from "../hooks";
 import { formatEuros } from "../money";
+import { nextStep, type Step } from "../next-step";
 import { pendingSaves, setUnsaved, track } from "../pending";
 import {
   CONDITION_LABELS,
@@ -106,11 +111,14 @@ type Edits = Partial<Record<FieldName, { text: string; error: string | null }>>;
 
 interface ProductScreenProps {
   product: Product;
+  /** The product was remembered from another screen, so it is read again behind the scenes. */
+  remembered?: boolean;
   onBack: () => void;
   onGone: () => void;
 }
 
-export function ProductScreen({ product: initial, onBack, onGone }: ProductScreenProps) {
+export function ProductScreen({ product: initial, remembered = false, onBack, onGone }: ProductScreenProps) {
+  const cache = useCache();
   /** Always as saved. What the person types lives in `edits` until it is saved too, so that a
    * fresh read can replace the product at any moment. */
   const [product, setProduct] = useState(initial);
@@ -134,7 +142,16 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   /** Grows with every read and save. A read that is no longer the newest is dropped. */
   const version = useRef(0);
   const deleting = useRef(false);
+  const panel = useRef<HTMLHeadingElement>(null);
   const id = initial.id;
+
+  useTitle(product.title || "Untitled");
+
+  /** Takes over the product as the server has it. */
+  const show = (saved: Product) => {
+    setProduct(saved);
+    cache.put(saved);
+  };
 
   const changeEdits = (next: Edits) => {
     latestEdits.current = next;
@@ -197,22 +214,34 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     );
   }, []);
 
-  useEffect(
-    () =>
-      watchProducts(async (changed) => {
-        if ((changed !== null && changed !== id) || deleting.current) return;
-        const started = ++version.current;
-        try {
-          const fresh = await readProduct(id);
-          if (started !== version.current) return;
-          if (fresh) setProduct(fresh);
-          else setMessage({ kind: "err", text: "This product was deleted." });
-        } catch (error) {
-          setMessage({ kind: "err", text: messageOf(error) });
-        }
-      }),
-    [id],
-  );
+  const readAgain = async () => {
+    if (deleting.current) return;
+    const started = ++version.current;
+    try {
+      const fresh = await readProduct(id);
+      if (started !== version.current) return;
+      if (fresh) show(fresh);
+      else {
+        cache.drop(id);
+        setMessage({ kind: "err", text: "This product was deleted." });
+      }
+    } catch (error) {
+      if (started === version.current) setMessage({ kind: "err", text: messageOf(error) });
+    }
+  };
+
+  useEffect(() => {
+    if (remembered) void readAgain();
+    return watchProducts((changed) => {
+      if (changed === null || changed === id) void readAgain();
+    });
+  }, [id]);
+  useOnReturn(readAgain);
+
+  // The instructions open further down, below the photos.
+  useEffect(() => {
+    if (panelOpen) panel.current?.focus();
+  }, [panelOpen]);
 
   const inOrder = <T,>(save: () => Promise<T>): Promise<T> => {
     const done = saves.current.then(save);
@@ -222,7 +251,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
 
   const showSaved = (saved: Product) => {
     version.current += 1;
-    setProduct(saved);
+    show(saved);
   };
 
   const type = (name: FieldName, text: string) => {
@@ -260,6 +289,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     value: edits[name]?.text ?? FIELDS[name].read(product),
     onChange: (text: string) => type(name, text),
     onCommit: () => commit(name),
+    invalid: Boolean(edits[name]?.error),
   });
 
   const saveErrors = Object.values(edits).flatMap((edit) => edit.error ?? []);
@@ -337,6 +367,7 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
     deleting.current = true;
     try {
       await removeProduct(id);
+      cache.drop(id);
       onGone();
     } catch (error) {
       setMessage({ kind: "err", text: messageOf(error) });
@@ -381,87 +412,206 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
   /** This computer is at it. Closing the browser tab is the way to end that. */
   const publishingHere = product.publishing !== null && product.publishing.state !== "error";
 
+  const step = nextStep(product);
+
+  const prepare = (
+    <button className={step === "text" ? "primary" : undefined} onClick={openPanel} disabled={isBusy}>
+      {busy === "prompt"
+        ? "Building the prompt…"
+        : product.status === "draft"
+          ? "Prepare for claude.ai"
+          : "Rebuild the prompt"}
+    </button>
+  );
+
   return (
-    <>
-      <div className="row editor-header">
-        <h1 className="editor-title">{product.title || "Untitled"}</h1>
-        <ProductStatusPill status={product.status} />
-        <div className="spacer" />
-        <button onClick={onBack}>Back</button>
+    <div className="product-page">
+      <div className="product-head">
+        <button className="back" onClick={onBack}>
+          <Icon name="left" />
+          Back
+        </button>
+        <h1 tabIndex={-1}>{product.title || "Untitled"}</h1>
       </div>
 
-      {product.claim && (
-        <div className="row">
-          <p className="muted">{describeClaim(product.claim)}</p>
-          <div className="spacer" />
-          {!publishingHere && !confirmRelease && (
-            <button onClick={() => setConfirmRelease(true)} disabled={isBusy}>
-              Release
-            </button>
+      <Gallery productId={id} photos={product.photos} />
+
+      <div className="product-side">
+        <section className="panel summary" aria-label="Status" tabIndex={-1}>
+          <div className="summary-head">
+            <PriceTag cents={product.price_cents} />
+            <ProductStatusPill status={product.status} />
+          </div>
+
+          {product.claim && (
+            <>
+              <p>{describeClaim(product.claim)}</p>
+              {!publishingHere && (
+                <button onClick={() => setConfirmRelease(true)} disabled={isBusy}>
+                  Release
+                </button>
+              )}
+            </>
           )}
+          {STEP_TEXTS[step] && (
+            <div>
+              <h2>{STEP_TEXTS[step].title}</h2>
+              <p className="muted">{STEP_TEXTS[step].text}</p>
+            </div>
+          )}
+          {step === "text" && prepare}
+
+          {product.status === "discarded" && <p>Thrown away without a sale. It stays here as a record.</p>}
+          {product.status === "sold" && <p>{describeSale(product.sale)}</p>}
+          {product.status === "sold" && <TakeDownReminder product={product} />}
+
+          <div className="actions">
+            <button
+              className={step === "sell" ? "primary" : undefined}
+              onClick={() => setSelling(true)}
+              disabled={isBusy || product.claim !== null}
+            >
+              {product.status === "sold" ? "Edit sale" : "Sold"}
+            </button>
+            {canDiscard(product) && (
+              <button onClick={discard} disabled={isBusy}>
+                Thrown away
+              </button>
+            )}
+            {product.status === "discarded" && (
+              <button onClick={bringBack} disabled={isBusy}>
+                Bring back
+              </button>
+            )}
+          </div>
+        </section>
+
+        <div className="panel platforms">
+          {(["kleinanzeigen", "vinted"] as const).map((platform) => (
+            <PlatformBlock
+              key={platform}
+              platform={platform}
+              listing={product.listings.find((listing) => listing.platform === platform)}
+              progress={product.publishing?.platform === platform ? product.publishing : null}
+              canPublish={product.status !== "sold" && product.status !== "discarded"}
+              disabled={isBusy || product.claim !== null}
+              suggested={step === "publish"}
+              stopBeforeSubmit={stopBeforeSubmit}
+              onPublish={() => publish(platform)}
+              onConfirm={(online) => changeListing(() => confirmListing(id, platform, online))}
+              onTakenDown={() => changeListing(() => markTakenDown(id, platform))}
+            />
+          ))}
         </div>
-      )}
+      </div>
+
+      <div className="product-text">
+        <section className="panel" aria-labelledby="claude-heading" tabIndex={-1}>
+          <div className="panel-head">
+            <h2 id="claude-heading">Text from Claude</h2>
+            {step !== "text" && prepare}
+          </div>
+          <TextArea
+            {...field("notes")}
+            hint="(they go into the prompt: size, marks, history, anything the photos do not show)"
+            rows={2}
+          />
+
+          {panelOpen && (
+            <div className="ai-panel">
+              <div className="panel-head">
+                <h3 ref={panel} tabIndex={-1}>
+                  Free mode: through claude.ai
+                </h3>
+                <button onClick={() => setPanelOpen(false)}>Close</button>
+              </div>
+              <ol className="ai-steps">
+                <li>
+                  <p>Copy the prompt.</p>
+                  <button onClick={copyPrompt}>Copy the prompt</button>
+                </li>
+                <li>
+                  <p>Open claude.ai and paste it into a new chat.</p>
+                  <a className="btn" href={CLAUDE_URL} target="_blank" rel="noreferrer">
+                    Open claude.ai
+                  </a>
+                </li>
+                <li>
+                  <p>Drag the photos in. This opens the right folder for you.</p>
+                  <button onClick={openFolder}>Open photo folder</button>
+                </li>
+                <li>
+                  <p>Copy Claude&apos;s JSON answer into the field below and press Apply.</p>
+                </li>
+              </ol>
+              <TextArea
+                label="Claude's JSON answer"
+                rows={7}
+                className="code-area"
+                placeholder={'Paste the JSON Claude answered with, for example:\n{\n  "title": "Levis 501 Jeans W32 L32 dunkelblau",\n  "brand": "Levis",\n  ...\n}'}
+                value={answer}
+                onChange={changeAnswer}
+              />
+              <button className="primary" onClick={applyAnswer} disabled={isBusy}>
+                {busy === "apply" ? "Applying…" : "Apply the answer"}
+              </button>
+              <TextArea
+                label={`Prompt (${product.photos.length} photos)`}
+                rows={6}
+                className="code-area"
+                readOnly
+                value={promptText}
+                onChange={() => {}}
+              />
+            </div>
+          )}
+        </section>
+
+        <section className="panel" aria-labelledby="fields-heading">
+          <h2 id="fields-heading">Product fields</h2>
+          <TextField {...field("title")} />
+          <div className="field-grid">
+            <TextField {...field("price")} />
+            <Dropdown
+              label={FIELDS.condition.label}
+              value={field("condition").value as Condition | ""}
+              invalid={field("condition").invalid}
+              options={CONDITION_OPTIONS}
+              onChange={(value) => {
+                type("condition", value ?? "");
+                commit("condition");
+              }}
+            />
+            <TextField {...field("brand")} />
+            <TextField {...field("size")} />
+            <TextField {...field("color")} />
+          </div>
+          <TextArea {...field("description")} rows={8} />
+        </section>
+
+        {canDelete(product) && (
+          <section className="delete-product" aria-label="Danger" tabIndex={-1}>
+            <p className="muted">A product you do not want to keep, not even as a record, can be moved to the Notion trash.</p>
+            <button className="danger" onClick={() => setConfirmDelete(true)} disabled={isBusy}>
+              Delete
+            </button>
+          </section>
+        )}
+      </div>
+
+      {selling && <SoldDialog product={product} onSave={saveSale} onCancel={closeSale} onDirty={enterSale} />}
       {product.claim && !publishingHere && confirmRelease && (
         <ConfirmDialog
+          title="Release this product?"
           message={`${product.claim.by ?? "Somebody"} may still be publishing this product. If you release it now, it can end up online twice. Ask first. Listly will then want to know whether the listing is there.`}
           confirmLabel="Yes, release it"
           onConfirm={release}
           onCancel={() => setConfirmRelease(false)}
         />
       )}
-
-      <div className="gallery editor-gallery">
-        {product.photos.map((photo) => (
-          <div key={photo.key} className="ph">
-            <img src={photoUrl(id, photo)} alt="" />
-          </div>
-        ))}
-      </div>
-
-      <TextArea
-        {...field("notes")}
-        hint="(they go into the prompt: size, marks, history, anything the photos do not show)"
-        rows={3}
-      />
-
-      <div className="row editor-actions">
-        <button className="primary" onClick={openPanel} disabled={isBusy}>
-          {busy === "prompt"
-            ? "Building the prompt…"
-            : product.status === "draft"
-              ? "Prepare for claude.ai"
-              : "Rebuild the prompt"}
-        </button>
-        <button onClick={() => setSelling(true)} disabled={isBusy || product.claim !== null || selling}>
-          {product.status === "sold" ? "Edit sale" : "Sold"}
-        </button>
-        {canDiscard(product) && (
-          <button onClick={discard} disabled={isBusy || selling}>
-            Thrown away
-          </button>
-        )}
-        {product.status === "discarded" && (
-          <button onClick={bringBack} disabled={isBusy || selling}>
-            Bring back
-          </button>
-        )}
-        <div className="spacer" />
-        {canDelete(product) && (
-          <button className="danger" onClick={() => setConfirmDelete(true)} disabled={isBusy}>
-            Delete
-          </button>
-        )}
-      </div>
-
-      {product.status === "discarded" && <p>Thrown away without a sale. It stays here as a record.</p>}
-      {product.status === "sold" && <p>{describeSale(product.sale)}</p>}
-
-      {selling && <SoldDialog product={product} onSave={saveSale} onCancel={closeSale} onDirty={enterSale} />}
-
-      {product.status === "sold" && <TakeDownReminder product={product} />}
-
       {confirmDelete && (
         <ConfirmDialog
+          title="Delete this product?"
           message="Move this product with its photos to the Notion trash?"
           confirmLabel="Yes, delete"
           busy={busy === "delete"}
@@ -471,99 +621,31 @@ export function ProductScreen({ product: initial, onBack, onGone }: ProductScree
         />
       )}
 
-      <Banner message={saveErrors.length > 0 ? { kind: "err", text: saveErrors.join("\n") } : null} />
-      <Banner message={message} onDismiss={() => setMessage(null)} />
-
-      {panelOpen && (
-        <div className="platform-block ai-panel">
-          <h3>Free mode: through claude.ai</h3>
-          <ol className="ai-instructions">
-            <li>Copy the prompt below.</li>
-            <li>Open claude.ai and paste it into a new chat.</li>
-            <li>Drag the photos in. Open photo folder opens the right folder for you.</li>
-            <li>Copy Claude&apos;s JSON answer into the field below and press Apply.</li>
-          </ol>
-
-          <TextArea
-            label={`Prompt (${product.photos.length} photos)`}
-            rows={8}
-            className="code-area"
-            readOnly
-            value={promptText}
-            onChange={() => {}}
-          />
-          <div className="row ai-row">
-            <button onClick={copyPrompt}>Copy the prompt</button>
-            <button onClick={openFolder}>Open photo folder</button>
-            <a className="btn" href={CLAUDE_URL} target="_blank" rel="noreferrer">
-              Open claude.ai
-            </a>
-            <div className="spacer" />
-            <button onClick={() => setPanelOpen(false)}>Close</button>
-          </div>
-
-          <TextArea
-            label="Claude's JSON answer"
-            rows={10}
-            className="code-area"
-            placeholder={'Paste the JSON Claude answered with, for example:\n{\n  "title": "Levis 501 Jeans W32 L32 dunkelblau",\n  "brand": "Levis",\n  ...\n}'}
-            value={answer}
-            onChange={changeAnswer}
-          />
-          <div className="row ai-row">
-            <button className="primary" onClick={applyAnswer} disabled={isBusy}>
-              {busy === "apply" ? "Applying…" : "Apply the answer"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      <h2>Product fields</h2>
-      <div className="cols-3">
-        <TextField {...field("title")} />
-        <TextField {...field("price")} />
-        <Dropdown
-          label={FIELDS.condition.label}
-          value={field("condition").value as Condition | ""}
-          options={CONDITION_OPTIONS}
-          onChange={(value) => {
-            type("condition", value ?? "");
-            commit("condition");
-          }}
-        />
-        <TextField {...field("brand")} />
-        <TextField {...field("size")} />
-        <TextField {...field("color")} />
-      </div>
-
-      <div className="platform-block description-block">
-        <TextArea {...field("description")} rows={10} />
-      </div>
-
-      {(["kleinanzeigen", "vinted"] as const).map((platform) => (
-        <PlatformBlock
-          key={platform}
-          platform={platform}
-          listing={product.listings.find((listing) => listing.platform === platform)}
-          progress={product.publishing?.platform === platform ? product.publishing : null}
-          canPublish={product.status !== "sold" && product.status !== "discarded"}
-          disabled={isBusy || product.claim !== null}
-          stopBeforeSubmit={stopBeforeSubmit}
-          onPublish={() => publish(platform)}
-          onConfirm={(online) => changeListing(() => confirmListing(id, platform, online))}
-          onTakenDown={() => changeListing(() => markTakenDown(id, platform))}
-        />
-      ))}
-    </>
+      <Banner floating message={saveErrors.length > 0 ? { kind: "err", text: saveErrors.join("\n") } : null} />
+      <Banner floating message={message} onDismiss={() => setMessage(null)} />
+    </div>
   );
 }
+
+const STEP_TEXTS: Partial<Record<Step, { title: string; text: string }>> = {
+  text: {
+    title: "Next: get the text from Claude",
+    text: "Claude writes the title, the description and a price from the photos and your notes.",
+  },
+  answer: {
+    title: "Next: look whether it is online",
+    text: "Answer the question below before anything else, so that the product does not end up online twice.",
+  },
+  publish: { title: "Next: publish it", text: "Check the title, price and description first." },
+  sell: { title: "Online", text: "When it is sold, record the price you really got." },
+};
 
 /** Listly never removes a listing itself, so a sold product stays online until a person does. */
 function TakeDownReminder({ product }: { product: Product }) {
   const online = product.listings.filter(({ status }) => status === "published" || status === "check");
   if (online.length === 0) return null;
   return (
-    <div className="platform-block reminder" role="note" aria-label="Take the listing down">
+    <div className="reminder" role="note" aria-label="Take the listing down">
       <strong>Take the listing down.</strong> Listly does not do it. Remove it yourself, then say so below:
       <ul>
         {online.map(({ platform, status, external_url: url }) => (

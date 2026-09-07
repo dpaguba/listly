@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { createProduct, messageOf } from "../api";
+import { useCache } from "../cache";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextArea } from "../components/Field";
+import { Icon } from "../components/Icon";
+import { useTitle } from "../hooks";
 import { setUnsaved, track } from "../pending";
 
 const MAX_PHOTOS = 20;
@@ -22,6 +25,9 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<BannerMessage>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const cache = useCache();
+
+  useTitle("New product");
 
   const add = useCallback(
     (incoming: File[]) => {
@@ -79,6 +85,7 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
       const { id } = await track(
         createProduct(photos, notes).then((created) => {
           setUnsaved(false);
+          cache.put(created);
           return created;
         }),
       );
@@ -90,26 +97,31 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
   };
 
   return (
-    <>
-      <h1>New product</h1>
+    <div className="narrow">
+      <div className="page-head">
+        <h1 tabIndex={-1}>New product</h1>
+      </div>
 
       <button
         type="button"
-        className={`dropzone ${dragOver ? "over" : ""}`}
+        className={`dropzone ${dragOver ? "over" : ""} ${photos.length > 0 ? "small" : ""}`}
         onClick={() => picker.current?.click()}
         disabled={busy}
         data-testid="dropzone"
       >
+        <Icon name="photo" />
         {photos.length === 0 ? (
-          <>
-            <div style={{ fontSize: 19, marginBottom: 10 }}>Drop photos here</div>
-            <div>or click to choose them</div>
-          </>
+          <span>
+            <strong>Drop photos here</strong>
+            <span>or click to choose them, up to {MAX_PHOTOS}</span>
+          </span>
         ) : (
-          <div>
-            <strong>{photos.length}</strong>{" "}
-            {photos.length === 1 ? "photo" : "photos"} ready · click to add more
-          </div>
+          <span>
+            <strong>
+              {photos.length} {photos.length === 1 ? "photo" : "photos"} ready
+            </strong>
+            <span>Click or drop to add more</span>
+          </span>
         )}
       </button>
       <input
@@ -127,7 +139,7 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
       />
 
       {photos.length > 0 && (
-        <div className="gallery" style={{ marginTop: 14 }}>
+        <div className="previews">
           {photos.map((photo) => (
             <Preview
               key={`${photo.name}:${photo.size}:${photo.lastModified}`}
@@ -151,7 +163,7 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
 
       <Banner message={message} onDismiss={() => setMessage(null)} />
 
-      <div className="row" style={{ marginTop: 16 }}>
+      <div className="actions">
         <button className="primary" onClick={submit} disabled={busy}>
           {busy ? "Uploading…" : "Create product"}
         </button>
@@ -159,7 +171,7 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
           Cancel
         </button>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -181,20 +193,20 @@ function Preview({ photo, disabled, onRemove }: PreviewProps) {
   }, [photo]);
 
   return (
-    <div className="ph">
+    <div className="preview">
       {failed ? (
         <span className="photo-name">{photo.name}</span>
       ) : (
         url && <img src={url} alt={photo.name} onError={() => setFailed(true)} />
       )}
       <button
-        className="photo-remove"
+        className="icon-button photo-remove"
         aria-label={`Remove ${photo.name}`}
         title="Remove"
         disabled={disabled}
         onClick={onRemove}
       >
-        ×
+        <Icon name="close" />
       </button>
     </div>
   );

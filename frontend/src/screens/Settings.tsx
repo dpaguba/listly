@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { finishSignIn, loadAccountAds, messageOf, openSignIn, readSettings, refreshCategories, writeSettings } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextField } from "../components/Field";
+import { FormSkeleton } from "../components/Skeleton";
+import { useTitle } from "../hooks";
 import { pendingSaves, setUnsaved, track } from "../pending";
 import { applyTheme, currentTheme, type Theme } from "../theme";
 import { PLATFORM_LABELS, type ListingPlatform, type Settings } from "../types";
@@ -26,6 +28,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const [atWork, setAtWork] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => currentTheme());
 
+  useTitle("Settings");
+
   const show = (next: Settings) => {
     shown.current = next;
     setSettings(next);
@@ -34,7 +38,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
 
   useEffect(() => () => setUnsaved(false), []);
 
-  useEffect(() => {
+  const load = () => {
+    setMessage(null);
     readSettings()
       .then((answer) => {
         saved.current = answer.settings;
@@ -42,7 +47,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
         setWarning(answer.warning);
       })
       .catch((error) => setMessage({ kind: "err", text: messageOf(error) }));
-  }, []);
+  };
+  useEffect(load, []);
 
   const save = async (next: Settings) => {
     show(next);
@@ -104,109 +110,125 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
 
   if (!settings) {
     return (
-      <>
-        <h1>Settings</h1>
-        <Banner message={message} onDismiss={() => setMessage(null)} />
-        <p className="muted">Loading…</p>
-      </>
+      <div className="narrow">
+        <div className="page-head">
+          <h1 tabIndex={-1}>Settings</h1>
+        </div>
+        {message ? (
+          <div className="empty failed" role="alert">
+            <span>{message.text}</span>
+            <button onClick={load}>Try again</button>
+          </div>
+        ) : (
+          <FormSkeleton />
+        )}
+      </div>
     );
   }
 
   return (
-    <>
-      <div className="row editor-header">
-        <h1 className="editor-title">Settings</h1>
-        <div className="spacer" />
+    <div className="narrow settings">
+      <div className="page-head">
+        <h1 tabIndex={-1}>Settings</h1>
         <button onClick={onBack}>Back</button>
       </div>
 
-      <Banner message={message} onDismiss={() => setMessage(null)} />
+      <Banner floating message={message} onDismiss={() => setMessage(null)} />
 
       <Banner message={warning ? { kind: "err", text: warning } : null} />
 
-      <h2>Appearance</h2>
-      <div className="toolbar">
-        {THEMES.map((option) => (
-          <button
-            key={option.value}
-            className={theme === option.value ? "selected" : undefined}
-            aria-pressed={theme === option.value}
-            onClick={() => setTheme(applyTheme(option.value))}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-
-      <h2>Seller</h2>
-      <div className="cols-3">
-        <TextField
-          label="Postal code"
-          hint="(pre-fills the Kleinanzeigen form)"
-          value={settings.seller_postal_code ?? ""}
-          onChange={(value) => show({ ...settings, seller_postal_code: value })}
-          onCommit={(value) => save({ ...settings, seller_postal_code: value || null })}
-        />
-        <TextField
-          label="City"
-          value={settings.seller_city ?? ""}
-          onChange={(value) => show({ ...settings, seller_city: value })}
-          onCommit={(value) => save({ ...settings, seller_city: value || null })}
-        />
-      </div>
-
-      <h2>Publishing</h2>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={settings.stop_before_submit}
-          onChange={(event) => save({ ...settings, stop_before_submit: event.target.checked })}
-        />
-        Stop before submitting, so that I check the form and press the last button myself
-      </label>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={settings.direct_buy}
-          onChange={(event) => save({ ...settings, direct_buy: event.target.checked })}
-        />
-        Offer Direkt kaufen
-      </label>
-
-      <h2>Platform sessions</h2>
-      <p className="muted">
-        Listly posts through a Chrome window of its own. You sign in by hand once per platform,
-        password, two-factor and captcha included, and the session stays on this computer. Refreshing
-        the categories takes about a minute, and a browser window is open meanwhile.
-      </p>
-
-      {PLATFORMS.map((platform) => (
-        <div className="platform-block" key={platform}>
-          <div className="row">
-            <h3>{PLATFORM_LABELS[platform]}</h3>
-            <div className="spacer" />
-            <button onClick={() => signIn(platform)} disabled={atWork}>
-              Open the sign-in page
+      <section className="panel" aria-labelledby="appearance">
+        <h2 id="appearance">Appearance</h2>
+        <div className="filters">
+          {THEMES.map((option) => (
+            <button
+              key={option.value}
+              className="filter"
+              aria-pressed={theme === option.value}
+              onClick={() => setTheme(applyTheme(option.value))}
+            >
+              {option.label}
             </button>
-            <button onClick={() => signedIn(platform)} disabled={atWork}>
-              Done, save the session
-            </button>
-            <button onClick={() => refresh(platform)} disabled={atWork}>
-              Refresh categories
-            </button>
-          </div>
+          ))}
         </div>
-      ))}
+      </section>
 
-      <h2>Delete all Kleinanzeigen ads</h2>
-      <p className="muted">
-        Clears the whole shared account, also of ads that were not created with Listly. First you see the full list,
-        and nothing is deleted before you type the number of ads. Products, texts and photos stay in Listly.
-      </p>
-      <button className="danger" onClick={showAds} disabled={atWork}>
-        Show all ads
-      </button>
-    </>
+      <section className="panel" aria-labelledby="seller">
+        <h2 id="seller">Seller</h2>
+        <div className="field-grid">
+          <TextField
+            label="Postal code"
+            hint="(pre-fills the Kleinanzeigen form)"
+            value={settings.seller_postal_code ?? ""}
+            onChange={(value) => show({ ...settings, seller_postal_code: value })}
+            onCommit={(value) => save({ ...settings, seller_postal_code: value || null })}
+          />
+          <TextField
+            label="City"
+            value={settings.seller_city ?? ""}
+            onChange={(value) => show({ ...settings, seller_city: value })}
+            onCommit={(value) => save({ ...settings, seller_city: value || null })}
+          />
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="publishing">
+        <h2 id="publishing">Publishing</h2>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={settings.stop_before_submit}
+            onChange={(event) => save({ ...settings, stop_before_submit: event.target.checked })}
+          />
+          Stop before submitting, so that I check the form and press the last button myself
+        </label>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={settings.direct_buy}
+            onChange={(event) => save({ ...settings, direct_buy: event.target.checked })}
+          />
+          Offer Direkt kaufen
+        </label>
+      </section>
+
+      <section className="panel" aria-labelledby="sessions">
+        <h2 id="sessions">Platform sessions</h2>
+        <p className="muted">
+          Listly posts through a Chrome window of its own. You sign in by hand once per platform,
+          password, two-factor and captcha included, and the session stays on this computer. Refreshing
+          the categories takes about a minute, and a browser window is open meanwhile.
+        </p>
+
+        {PLATFORMS.map((platform) => (
+          <div className="platform-block" key={platform}>
+            <h3>{PLATFORM_LABELS[platform]}</h3>
+            <div className="actions">
+              <button onClick={() => signIn(platform)} disabled={atWork}>
+                Open the sign-in page
+              </button>
+              <button onClick={() => signedIn(platform)} disabled={atWork}>
+                Done, save the session
+              </button>
+              <button onClick={() => refresh(platform)} disabled={atWork}>
+                Refresh categories
+              </button>
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <section className="panel danger-zone" aria-labelledby="delete-all">
+        <h2 id="delete-all">Delete all Kleinanzeigen ads</h2>
+        <p className="muted">
+          Clears the whole shared account, also of ads that were not created with Listly. First you see the full list,
+          and nothing is deleted before you type the number of ads. Products, texts and photos stay in Listly.
+        </p>
+        <button className="danger" onClick={showAds} disabled={atWork}>
+          Show all ads
+        </button>
+      </section>
+    </div>
   );
 }
 
