@@ -74,7 +74,7 @@ describe("the sales screen", () => {
 
   it("lists each sale and opens it", async () => {
     const onOpen = open();
-    const sale = await screen.findByRole("button", { name: /Lamp/ });
+    const sale = await screen.findByRole("link", { name: /Lamp/ });
     expect(sale).toHaveTextContent("12,50 €");
     expect(sale).toHaveTextContent("5 Mar 2026");
     expect(sale).toHaveTextContent("Vinted");
@@ -101,12 +101,12 @@ describe("the sales screen", () => {
       }),
     );
     open();
-    const sale = await screen.findByRole("button", { name: /Lamp/ });
+    const sale = await screen.findByRole("link", { name: /Lamp/ });
     expect(sale).toHaveTextContent("Platform: not recorded");
     expect(sale).toHaveTextContent("Sold by: not recorded");
     expect(sale).toHaveTextContent("Price: not recorded");
     expect(screen.getByRole("heading", { name: "No date" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Chair/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Chair/ })).toBeInTheDocument();
     const notes = screen.getAllByRole("note").map((note) => note.textContent);
     expect(notes).toEqual([
       "1 sale has no price: it counts as an item and adds nothing to the total.",

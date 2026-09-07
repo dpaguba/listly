@@ -156,14 +156,71 @@ async function retype(label: string | RegExp, text: string) {
 }
 
 describe("the product list", () => {
-  it("asks the backend for the status the user picked", async () => {
-    const user = userEvent.setup();
+  const LAMP = product({ id: "p1", title: "Lampe", brand: "Ikea", status: "sold", price_cents: 500 });
+  const SHOE = product({ id: "p2", title: "Air Jordan", brand: "Nike", status: "ready", price_cents: 9000 });
+  const shown = () => [...document.querySelectorAll(".card .title")].map((title) => title.textContent);
+  const filter = (name: RegExp) => screen.getByRole("button", { name });
+
+  it("filters what it has, without asking the server again, and counts per status", async () => {
+    api.listProducts.mockResolvedValue([LAMP, SHOE]);
     render(<List onOpen={vi.fn()} />);
-    await waitFor(() => expect(api.listProducts).toHaveBeenCalledWith(undefined));
+    await screen.findByText("Lampe");
+    expect(["All2", "Draft0", "Ready1", "Published0", "Sold1", "Thrown away0"].map((text) => filter(new RegExp(`^${text.replace(/\d/, " ?$&")}$`)))).toHaveLength(6);
+    api.listProducts.mockClear();
 
-    await user.click(screen.getByRole("button", { name: "Sold" }));
+    await userEvent.click(filter(/^Sold/));
+    expect(shown()).toEqual(["Lampe"]);
+    expect(filter(/^Sold/)).toHaveAttribute("aria-pressed", "true");
+    expect(location.search).toBe("?status=sold");
+    await userEvent.click(filter(/^Published/));
+    expect(shown()).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Show all products" }));
+    expect(shown()).toEqual(["Lampe", "Air Jordan"]);
+    expect(api.listProducts).not.toHaveBeenCalled();
+  });
 
-    await waitFor(() => expect(api.listProducts).toHaveBeenLastCalledWith("sold"));
+  it("starts with the filter in the address", async () => {
+    history.replaceState(null, "", "/?status=ready&sort=dearest");
+    api.listProducts.mockResolvedValue([LAMP, SHOE]);
+    render(<List onOpen={vi.fn()} />);
+    await screen.findByText("Air Jordan");
+    expect(shown()).toEqual(["Air Jordan"]);
+    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveValue("dearest");
+  });
+
+  it("searches the titles and brands, and sorts", async () => {
+    api.listProducts.mockResolvedValue([LAMP, SHOE]);
+    render(<List onOpen={vi.fn()} />);
+    await screen.findByText("Lampe");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Sort" }), "Highest price");
+    expect(shown()).toEqual(["Air Jordan", "Lampe"]);
+    await userEvent.type(screen.getByRole("searchbox"), "nike");
+    expect(shown()).toEqual(["Air Jordan"]);
+    expect(filter(/^Sold/)).toHaveTextContent("0");
+    await userEvent.type(screen.getByRole("searchbox"), "x");
+    expect(screen.getByText('No match for "nikex"')).toBeInTheDocument();
+  });
+
+  it("asks Notion again when the person comes back to the window", async () => {
+    api.listProducts.mockResolvedValue([LAMP]);
+    render(<List onOpen={vi.fn()} />);
+    await screen.findByText("Lampe");
+    api.listProducts.mockResolvedValue([LAMP, SHOE]);
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByText("Air Jordan")).toBeInTheDocument();
+    expect(api.listProducts).toHaveBeenLastCalledWith({ fresh: true });
+  });
+
+  it("keeps the products on the screen when a refresh fails", async () => {
+    api.listProducts.mockResolvedValue([LAMP]);
+    render(<List onOpen={vi.fn()} />);
+    await screen.findByText("Lampe");
+    api.listProducts.mockRejectedValueOnce(new Error("Could not reach Notion."));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach Notion.");
+    expect(shown()).toEqual(["Lampe"]);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
   it("says so when there is nothing yet", async () => {
@@ -379,6 +436,23 @@ describe("the product screen", () => {
     await waitFor(() => expect(hasUnsaved()).toBe(false));
     await act(async () => answer(before));
     expect(brand).toHaveValue("Lee");
+  });
+
+  it("shows a remembered product at once and reads it again", async () => {
+    stored = product({ brand: "From the other computer" });
+    render(<ProductScreen product={product()} remembered onBack={vi.fn()} onGone={vi.fn()} />);
+    expect(screen.getByLabelText("Brand")).toHaveValue("Levis");
+    await waitFor(() => expect(screen.getByLabelText("Brand")).toHaveValue("From the other computer"));
+  });
+
+  it("keeps what is typed while the remembered product is read again", async () => {
+    let answer!: () => void;
+    api.readProduct.mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(product({ brand: "Lee", size: "M" })))));
+    render(<ProductScreen product={product()} remembered onBack={vi.fn()} onGone={vi.fn()} />);
+    const brand = await retype("Brand", "Wrangler");
+    await act(async () => answer());
+    expect(screen.getByLabelText("Size")).toHaveValue("M");
+    expect(brand).toHaveValue("Wrangler");
   });
 
   it("names the platform whose description did not save, and keeps the text", async () => {
@@ -900,6 +974,19 @@ describe("selling", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not lose an entered sale to the Escape key", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    openProduct();
+    await userEvent.click(screen.getByRole("button", { name: "Sold" }));
+    await userEvent.type(screen.getByLabelText(/^Price you got/), "5");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByLabelText(/^Price you got/)).toHaveValue("5");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    confirm.mockRestore();
+  });
+
   it("warns before an entered sale is left, and not after cancelling", async () => {
     openProduct();
     await userEvent.click(screen.getByRole("button", { name: "Sold" }));
@@ -908,6 +995,51 @@ describe("selling", () => {
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(hasUnsaved()).toBe(false);
+  });
+});
+
+describe("the photos", () => {
+  const photos = (count: number) => Array.from({ length: count }, (_, i) => ({ key: `k${i + 1}`, name: `${i + 1}.jpg` }));
+  const large = () => screen.queryByRole("dialog", { name: "Photos" });
+  const press = (keys: string) => userEvent.keyboard(keys);
+
+  it("open in a large view that the keyboard can use", async () => {
+    openProduct(product({ photos: photos(3) }));
+    await userEvent.click(screen.getByRole("button", { name: "Open photo 2 of 3" }));
+    expect(large()).toHaveTextContent("2 / 3");
+    await press("{ArrowRight}{ArrowRight}");
+    expect(within(large()!).getByRole("img")).toHaveAttribute("src", "/photos/p1/k3");
+    expect(screen.getByRole("button", { name: "Next photo" })).toBeDisabled();
+    await press("{Home}");
+    expect(large()).toHaveTextContent("1 / 3");
+    await press("{Escape}");
+    expect(large()).not.toBeInTheDocument();
+  });
+
+  it("say how many more there are than fit beside the first", () => {
+    openProduct(product({ photos: photos(15) }));
+    expect(screen.getByRole("button", { name: "Open photo 10 of 15" })).toHaveTextContent("+5");
+  });
+
+  it("can be missing", () => {
+    openProduct();
+    expect(screen.getByText("No photos")).toBeInTheDocument();
+  });
+});
+
+describe("what comes next", () => {
+  const primary = () => [...document.querySelectorAll(".product-side .primary")].map((button) => button.textContent);
+
+  it.each<[string, Product, string[]]>([
+    ["a draft", product({ status: "draft" }), ["Prepare for claude.ai"]],
+    ["a ready product", product(), ["Publish", "Publish"]],
+    ["a published one", { ...withListing({ status: "published" }), status: "published" }, ["Sold"]],
+    ["one that may be online", withListing({ status: "check" }), []],
+    ["a sold one", product({ status: "sold" }), []],
+    ["one being published", product({ claim: { by: "Mia", since: null, platform: null } }), []],
+  ])("is the main button of %s", (_name, shown, buttons) => {
+    openProduct(shown);
+    expect(primary()).toEqual(buttons);
   });
 });
 

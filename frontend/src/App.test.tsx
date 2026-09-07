@@ -62,7 +62,7 @@ describe("closing the tab", () => {
 describe("the navigation", () => {
   it("leads to the sales", async () => {
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Sales" }));
+    await userEvent.click(screen.getByRole("link", { name: "Sales" }));
     expect(await screen.findByRole("heading", { name: "Sales" })).toBeInTheDocument();
   });
 });
@@ -73,14 +73,14 @@ describe("a running deletion", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     act(() => deletionChanged({ phase: "running", total: 12, deleted: 3, stopping: false }));
     expect(screen.getByRole("dialog", { name: "Delete all Kleinanzeigen ads" })).toHaveTextContent("3 of 12 deleted");
-    await userEvent.click(screen.getByRole("button", { name: "Sales" }));
+    await userEvent.click(screen.getByRole("link", { name: "Sales" }));
     act(() => deletionChanged({ phase: "running", total: 12, deleted: 4, stopping: false }));
     expect(screen.getByRole("dialog")).toHaveTextContent("4 of 12 deleted");
   });
 });
 
 describe("leaving a screen", () => {
-  const openGuide = () => userEvent.click(screen.getByRole("button", { name: "How it works" }));
+  const openGuide = () => userEvent.click(screen.getByRole("link", { name: "How it works" }));
   const guide = () => screen.queryByRole("heading", { name: "How it works" });
 
   it("waits for a save in flight", async () => {
@@ -106,6 +106,119 @@ describe("leaving a screen", () => {
   });
 });
 
+describe("the browser's Back button", () => {
+  const press = () => act(async () => history.back());
+  const openProduct = async () => {
+    render(<App />);
+    await userEvent.click(await screen.findByText("Lamp"));
+    await screen.findByRole("heading", { name: "Lamp", level: 1 });
+  };
+  const list = () => screen.queryByRole("heading", { name: "Products" });
+
+  it("leads from a product to the list, to the card it was opened from", async () => {
+    await openProduct();
+    expect(location.pathname).toBe("/products/p1");
+    expect(screen.getByRole("heading", { name: "Lamp", level: 1 })).toHaveFocus();
+    await press();
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    expect(location.pathname).toBe("/");
+    expect(screen.getByRole("link", { name: /Lamp/ })).toHaveFocus();
+  });
+
+  it("scrolls the list to where it was, also when it has to be read first", async () => {
+    sessionStorage.setItem("listly.scroll", JSON.stringify({ list: 1400 }));
+    history.replaceState({ key: "list", index: 0, from: null }, "", "/");
+    history.pushState({ key: "product", index: 1, from: "/" }, "", "/products/p1");
+    let answer!: (products: (typeof PRODUCT)[]) => void;
+    api.listProducts.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<App />);
+    await screen.findByRole("heading", { name: "Lamp", level: 1 });
+    await press();
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    const scrollTo = vi.spyOn(window, "scrollTo");
+    await act(async () => answer([PRODUCT]));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 1400));
+    scrollTo.mockRestore();
+    api.listProducts.mockImplementation(async () => [PRODUCT]);
+  });
+
+  it("asks before dropping a text that is not saved, and stays after a no", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await openProduct();
+    act(() => setUnsaved(true));
+    await press();
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(list()).not.toBeInTheDocument();
+    expect(location.pathname).toBe("/products/p1");
+    await press();
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    expect(location.pathname).toBe("/");
+    confirm.mockRestore();
+  });
+
+  it("waits for a save in flight", async () => {
+    await openProduct();
+    let finish!: () => void;
+    void track(new Promise<void>((resolve) => (finish = resolve)));
+    await press();
+    expect(await screen.findByText("Finishing a save…")).toBeInTheDocument();
+    expect(list()).not.toBeInTheDocument();
+    await act(async () => finish());
+    await waitFor(() => expect(list()).toBeInTheDocument());
+  });
+});
+
+describe("opening an address", () => {
+  it("shows the product it names", async () => {
+    history.replaceState(null, "", "/products/p1");
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Lamp", level: 1 })).toBeInTheDocument();
+    expect(api.readProduct).toHaveBeenCalledWith("p1");
+  });
+
+  it("says when the product is gone, and shows the list", async () => {
+    api.readProduct.mockResolvedValueOnce(null as never);
+    history.replaceState(null, "", "/products/p9");
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Products" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("That product is gone.");
+    expect(location.pathname).toBe("/");
+  });
+
+  it("offers to try again when the product could not be read", async () => {
+    api.readProduct.mockRejectedValueOnce(new Error("Could not reach Notion."));
+    history.replaceState(null, "", "/products/p1");
+    render(<App />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach Notion.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Lamp", level: 1 })).toBeInTheDocument();
+  });
+});
+
+describe("what was read before", () => {
+  it("is shown at once and then brought up to date", async () => {
+    render(<App />);
+    let answer!: (product: typeof PRODUCT) => void;
+    api.readProduct.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await userEvent.click(await screen.findByText("Lamp"));
+    expect(screen.getByLabelText("Title")).toHaveValue("Lamp");
+    await act(async () => answer({ ...PRODUCT, title: "Lampe" }));
+    expect(screen.getByLabelText("Title")).toHaveValue("Lampe");
+
+    api.listProducts.mockReturnValueOnce(new Promise(() => {}));
+    await userEvent.click(screen.getByRole("link", { name: "All products" }));
+    expect(screen.getByText("Lampe")).toBeInTheDocument();
+  });
+
+  it("marks the screen that is open in the navigation", async () => {
+    render(<App />);
+    expect(screen.getByRole("link", { name: "All products" })).toHaveAttribute("aria-current", "page");
+    await userEvent.click(screen.getByRole("link", { name: "Sales" }));
+    expect(screen.getByRole("link", { name: "Sales" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "All products" })).not.toHaveAttribute("aria-current");
+  });
+});
+
 /** A request that is still running until the test lets it succeed or fail. */
 function pending<T>() {
   let succeed!: (value: T) => void;
@@ -119,6 +232,7 @@ function pending<T>() {
 
 describe("input that is not saved", () => {
   const click = async (name: string) => userEvent.click(await screen.findByRole("button", { name }));
+  const follow = async (name: string) => userEvent.click(await screen.findByRole("link", { name }));
   const listShown = () => screen.queryByRole("heading", { name: "Products" }) !== null;
   let confirm: MockInstance<typeof window.confirm>;
 
@@ -136,9 +250,9 @@ describe("input that is not saved", () => {
     const save = pending<unknown>();
     api.writeSettings.mockReturnValueOnce(save.promise);
     render(<App />);
-    await click("Settings");
+    await follow("Settings");
     await userEvent.type(await screen.findByLabelText("City"), "Berlin");
-    await click("All products");
+    await follow("All products");
     await act(async () => save.fail(new Error("disk full")));
 
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
@@ -150,9 +264,9 @@ describe("input that is not saved", () => {
     const save = pending<unknown>();
     api.writeSettings.mockReturnValueOnce(save.promise);
     render(<App />);
-    await click("Settings");
+    await follow("Settings");
     await userEvent.type(await screen.findByLabelText("City"), "Berlin");
-    await click("All products");
+    await follow("All products");
     await act(async () =>
       save.succeed({ settings: { ...SETTINGS, seller_city: "Berlin" }, warning: null, damaged: false }),
     );
@@ -164,10 +278,10 @@ describe("input that is not saved", () => {
     const creation = pending<unknown>();
     api.createProduct.mockReturnValueOnce(creation.promise);
     render(<App />);
-    await click("New product");
+    await follow("New product");
     await choosePhoto();
     await click("Create product");
-    await click("All products");
+    await follow("All products");
     await act(async () => creation.fail(new Error("Could not reach Notion.")));
 
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
@@ -178,19 +292,19 @@ describe("input that is not saved", () => {
   it("does not ask after a product was created", async () => {
     api.createProduct.mockResolvedValueOnce(PRODUCT);
     render(<App />);
-    await click("New product");
+    await follow("New product");
     await choosePhoto();
     await click("Create product");
     await screen.findByRole("heading", { name: "Lamp" });
     expect(asksBeforeClosing()).toBe(false);
-    await click("All products");
+    await follow("All products");
     expect(listShown()).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
   });
 
   it("asks about photos and notes that were never sent", async () => {
     render(<App />);
-    await click("New product");
+    await follow("New product");
     expect(asksBeforeClosing()).toBe(false);
     await userEvent.type(screen.getByLabelText(/notes for claude/i), "size L");
     expect(asksBeforeClosing()).toBe(true);
@@ -199,7 +313,7 @@ describe("input that is not saved", () => {
     await choosePhoto();
     expect(asksBeforeClosing()).toBe(true);
 
-    await click("All products");
+    await follow("All products");
     expect(listShown()).toBe(false);
     confirm.mockReturnValueOnce(true);
     await click("Cancel");
@@ -227,13 +341,13 @@ describe("the first run", () => {
     render(<App />);
 
     expect(await screen.findByRole("dialog", { name: /how listly works/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "All products" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "All products" })).not.toBeInTheDocument();
   });
 
   it("does not open with it once it has been seen", async () => {
     render(<App />);
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "All products" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("link", { name: "All products" })).toBeInTheDocument());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -245,7 +359,7 @@ describe("the first run", () => {
     await user.click(await screen.findByRole("button", { name: "Skip" }));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All products" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "All products" })).toBeInTheDocument();
   });
 });
 
@@ -254,7 +368,7 @@ describe("the guide page", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "How it works" }));
+    await user.click(await screen.findByRole("link", { name: "How it works" }));
 
     for (const step of GUIDE) {
       expect(screen.getByRole("heading", { name: new RegExp(step.title, "i") })).toBeInTheDocument();
@@ -271,7 +385,7 @@ describe("the guide page", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "How it works" }));
+    await user.click(await screen.findByRole("link", { name: "How it works" }));
     await user.click(screen.getByRole("button", { name: /show the walkthrough again/i }));
 
     expect(screen.getByRole("dialog", { name: /how listly works/i })).toBeInTheDocument();
