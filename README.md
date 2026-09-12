@@ -132,6 +132,12 @@ On the first start Listly shows a short introduction: go through it or press **S
 
 ## 6. Daily use
 
+**Find a product**
+
+The first page shows all products. Choose a status, type a title or brand, or change the order. Every page has its own address, so the browser's Back button, bookmarks and links in a new tab work.
+
+What you see is shown at once and brought up to date in the background: **Updating** stands beside the heading meanwhile. A change made on the other computer appears when you open a page or come back to the window.
+
 **New product**
 
 1. Press **New product**, drop the photos in (up to 20, iPhone HEIC works) and add notes about what the photos do not show: size, stains, age.
@@ -145,9 +151,11 @@ On the first start Listly shows a short introduction: go through it or press **S
 4. Copy Claude's whole JSON answer, paste it into **Claude's JSON answer** and press **Apply the answer**.
 5. Check the title, price and description, and change what you like. A field is saved when you click out of it.
 
+Click a photo to see it large. The arrow keys show the next one, `Esc` closes it.
+
 **Publish**
 
-Press **Publish** under Kleinanzeigen or Vinted and watch the Chrome window. Listly tells you when it needs you, for example to choose a category. It publishes one product at a time. Leave a few minutes between listings.
+Press **Publish** beside Kleinanzeigen or Vinted and watch the Chrome window. Listly tells you when it needs you, for example to choose a category. It publishes one product at a time. Leave a few minutes between listings.
 
 Kleinanzeigen takes whole euros only and titles of up to 65 characters.
 

@@ -12,7 +12,8 @@ server/src/            Node and TypeScript, run directly with tsx (no build step
   model.ts             domain types and zod schemas
   notion/              columns (schema), mapping, request queue, store, setup
   photos.ts            resize and HEIC conversion
-  photo-cache.ts       disk cache filled from Notion
+  photo-cache.ts       disk cache filled from Notion, with the small photos
+  product-list.ts      the product list kept in memory for showing it
   prompt.ts            the prompt and the parser of Claude's answer
   claim.ts, publish.ts publishing
   listing-status.ts    "check by hand" answers and "Taken down"
@@ -23,6 +24,12 @@ server/src/            Node and TypeScript, run directly with tsx (no build step
 server/scripts/        migrate, delete-ka, two throwaway photo checks (spike-*)
 server/test/           server tests and browser fixtures
 frontend/              React and Vite, tests next to the code
+  src/router.ts, routes.ts   addresses, Back and Forward, scroll positions
+  src/cache.ts         what was read from the server, kept while it is refreshed
+  src/list-query.ts    filter, search and sorting, as they are in the address
+  src/screens/, src/components/
+  src/tokens.css       colours, type, spacing, shadows and motion of both themes
+  src/styles.css       everything else, using only the tokens
 ```
 
 `server` and `frontend` are npm workspaces with one lockfile in the root. Run `npm install` there.
@@ -36,6 +43,31 @@ Local data, all ignored by git: `data/settings.json`, `data/photo-cache/`, `data
 At start the server checks that the Notion database has the expected columns. Notion is the only store: one row per product, everything in properties, the page body empty. All API calls go through one queue that keeps within 180 requests a minute. Photos are downloaded into the cache, because Notion's file links expire after an hour. The signed links never reach the page.
 
 The page learns about changes from `/api/events` (server-sent events). The events cover changes made by this computer's server only.
+
+### What is kept in memory, and what never is
+
+Reading the list from Notion takes about a second, so two copies exist, and both serve the eyes only.
+
+- **In the server**, `product-list.ts` answers `GET /api/products` and `GET /api/sales` from a list that is up to five minutes old. Requests at the same moment share one read. `?fresh=1` always reads Notion. What this server writes or reads goes into the list at once. When a write fails or two writes to one product overlap, the list is dropped.
+- **In the page**, `cache.ts` shows what it knows and refreshes it in the background: when a screen opens, when the person comes back to the window and after an event of the server. A visit first takes the list in memory if there is nothing to show, and always asks for a fresh one.
+
+So a change made in Notion or on the other computer appears after the background refresh.
+
+**Nothing is decided from these copies.** The store that `claim.ts`, `publish.ts`, `listing-status.ts`, `deletion.ts`, the sale checks and the settling at start receive reads Notion on every `get` and `list`. Only `products.read()` uses the memory, and only the two routes above call it. Keep it that way.
+
+`GET /api/products/:id` always reads Notion. A product opened from the list is shown from the page's copy and read again; what the person has typed meanwhile stays.
+
+### Photos and files
+
+`/api/products/:id/photos/:key` is the full photo. With `/thumb` it is a WebP of 560 by 560 pixels, made once and saved next to the original as `<key>.560.webp`. There are no other sizes. A photo never changes under its key, so browsers keep both for good.
+
+The built files in `/assets/` carry a hash in their name and are kept for good too, compressed. `index.html` is checked on every load. Other answers of `/api` are never stored.
+
+### Addresses
+
+`/` (with `?status=`, `?q=`, `?sort=`), `/products/<id>`, `/new`, `/sales?year=`, `/guide` and `/settings`. The server answers every other path without a file extension with the page.
+
+`router.ts` asks its guard before a screen is replaced, also for the browser's Back button: the address goes back to the shown screen while the question is open or a save is running.
 
 One `OneAtATime` lock covers publishing, signing in, reading categories and deleting, as they share the Chrome profiles.
 
