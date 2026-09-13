@@ -32,10 +32,34 @@ describe("the kept product list", () => {
     expect(list).toHaveBeenCalledOnce();
   });
 
-  it("shares a read that is running, also with somebody who wants it fresh", async () => {
+  it("shares a read that is running with somebody who takes any list", async () => {
     const { products, list } = setup();
-    await Promise.all([products.read(), products.read({ fresh: true }), products.read()]);
+    await Promise.all([products.read(), products.read(), products.read()]);
     expect(list).toHaveBeenCalledOnce();
+  });
+
+  it("reads once more for all who want it fresh while a read is running, as that one may have missed a change", async () => {
+    const { products, source, list } = setup();
+    const answer = gate<Product[]>();
+    list.mockReturnValueOnce(answer.after(source.list()));
+    const first = products.read({ fresh: true });
+    source.row("p1").title = "From the other computer";
+    const later = Promise.all([products.read({ fresh: true }), products.read({ fresh: true })]);
+    answer.open();
+    expect(titles(await first)).toContain("Lamp");
+    for (const fresh of await later) expect(titles(fresh)).toContain("From the other computer");
+    // One by `source.list()` above, then the two of the list.
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(titles(await products.read())).toContain("From the other computer");
+  });
+
+  it("still reads for those who wait when the read before them fails", async () => {
+    const { products, list } = setup();
+    list.mockRejectedValueOnce(new Error("offline"));
+    const first = products.read({ fresh: true });
+    const second = products.read({ fresh: true });
+    await expect(first).rejects.toThrow("offline");
+    expect(await second).toHaveLength(2);
   });
 
   it("shows changes from the other computer after a fresh read", async () => {
@@ -117,6 +141,35 @@ describe("own writes", () => {
     await store.patch("p1", { title: "Lampe" });
     answer.open();
     await reading;
+    expect(titles(await products.read())).toContain("Lampe");
+  });
+
+  it("are not undone by a slow old read of the product after a whole list was read", async () => {
+    const { products, store, source, get } = setup();
+    await products.read();
+    const answer = gate<Product | null>();
+    get.mockReturnValueOnce(answer.after(Promise.resolve(structuredClone(source.row("p1")))));
+    const reading = store.get("p1");
+    await store.patch("p1", { title: "Lampe" });
+    await products.read({ fresh: true });
+    answer.open();
+    await reading;
+    expect(titles(await products.read())).toContain("Lampe");
+  });
+
+  it("that failed keep a list read before them from being answered", async () => {
+    const { products, store, source, list } = setup();
+    const answer = gate<Product[]>();
+    const old = structuredClone(await source.list());
+    list.mockReturnValueOnce(answer.after(Promise.resolve(old)));
+    const reading = products.read({ fresh: true });
+    source.afterWrite = () => {
+      throw new Error("the connection broke");
+    };
+    await expect(store.patch("p1", { title: "Lampe" })).rejects.toThrow("the connection broke");
+    await products.read();
+    answer.open();
+    expect(titles(await reading)).toContain("Lampe");
     expect(titles(await products.read())).toContain("Lampe");
   });
 
