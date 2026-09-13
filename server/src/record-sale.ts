@@ -4,10 +4,9 @@ import { z } from "zod";
 import { SalePlatformSchema, type Product, type SaleUpdate } from "./model.js";
 import { berlinDate, FIRST_DAY, saleDay } from "./sales.js";
 
-export const SaleInputSchema = z
+const NewSaleSchema = z
   .object({
-    /** Whether a recorded sale is being corrected, rather than a new one recorded. */
-    edit: z.boolean(),
+    edit: z.literal(false),
     price_cents: z.number().int().nonnegative().safe(),
     /** The day of the sale in Berlin. */
     date: z
@@ -19,6 +18,11 @@ export const SaleInputSchema = z
     sold_by: z.string().trim().min(1).nullable(),
   })
   .strict();
+
+/** Corrects a recorded sale. A part that is left out was not touched and stays as it is in Notion. */
+const CorrectionSchema = NewSaleSchema.partial().extend({ edit: z.literal(true) });
+
+export const SaleInputSchema = z.discriminatedUnion("edit", [NewSaleSchema, CorrectionSchema]);
 
 export type SaleInput = z.infer<typeof SaleInputSchema>;
 
@@ -43,26 +47,36 @@ export function alreadyRecorded(product: Product, input: SaleInput): string | nu
   return `${sold_by ?? "Somebody"} has already recorded this product as sold ${when} for ${price}. To change that, press Cancel and use Edit sale.`;
 }
 
-/** A string is why the sale cannot be recorded like this. */
+/** A string is why the sale cannot be recorded like this. `product` has to be just read, as the parts
+ * that are left out of a correction are checked there. */
 export function saleUpdate(product: Product, input: SaleInput, now = new Date()): SaleUpdate | string {
-  const recorded = product.status === "sold" ? product.sale : null;
-  const update: SaleUpdate = { price_cents: input.price_cents };
-
+  const isSold = product.status === "sold";
+  const recorded = isSold ? product.sale : null;
   const day = saleDay(recorded?.sold_at);
-  if (input.date === null) {
-    if (product.status !== "sold" || day) return "Enter the date of the sale.";
-  } else if (input.date !== day) {
-    if (input.date < FIRST_DAY) return "The date of the sale cannot be before 2000. Check the year.";
-    // Sent only when the day changes, so that the recorded time of day survives a correction.
-    if (input.date > berlinDate(now)) return "The date of the sale cannot be in the future.";
-    update.sold_at = atNoon(input.date);
+  const {
+    price_cents = recorded?.price_cents ?? null,
+    date = day,
+    platform = recorded?.platform ?? null,
+    sold_by = recorded?.sold_by ?? null,
+  } = input;
+  const isPart = [input.price_cents, input.date, input.platform, input.sold_by].includes(undefined);
+  if (!isSold && isPart) return "This product is no longer recorded as sold. Press Cancel and look at it again.";
+
+  if (price_cents === null) return "Enter the price you really got. 0 means given away.";
+  if (date === null) {
+    if (!isSold || day) return "Enter the date of the sale.";
+  } else if (date !== day) {
+    if (date < FIRST_DAY) return "The date of the sale cannot be before 2000. Check the year.";
+    if (date > berlinDate(now)) return "The date of the sale cannot be in the future.";
   }
+  if (!platform && (!isSold || recorded?.platform)) return "Choose where it was sold.";
+  if (!sold_by && (!isSold || recorded?.sold_by)) return "Enter who sold it.";
 
+  const update: SaleUpdate = {};
+  if (input.price_cents !== undefined) update.price_cents = input.price_cents;
+  // Sent only when the day changes, so that the recorded time of day survives a correction.
+  if (date && date !== day) update.sold_at = atNoon(date);
   if (input.platform) update.platform = input.platform;
-  else if (product.status !== "sold" || recorded?.platform) return "Choose where it was sold.";
-
   if (input.sold_by) update.sold_by = input.sold_by;
-  else if (product.status !== "sold" || recorded?.sold_by) return "Enter who sold it.";
-
   return update;
 }

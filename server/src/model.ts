@@ -59,10 +59,10 @@ export type Sale = z.infer<typeof SaleSchema>;
 export type RecordedSale = { [K in keyof Sale]: Sale[K] | null };
 
 /** A sale as written. A part that is left out stays as it is stored. */
-export type SaleUpdate = Pick<Sale, "price_cents"> & Partial<Sale>;
+export type SaleUpdate = Partial<Sale>;
 
 export interface Photo {
-  /** SHA-256 of the URL path. The query is a signature that changes on every read. */
+  /** SHA-256 of the URL. For a file in Notion without the query, a signature that changes on every read. */
   key: string;
   name: string;
   url: string;

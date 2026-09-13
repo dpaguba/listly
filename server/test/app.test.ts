@@ -940,6 +940,46 @@ describe("sales", () => {
     expect((await store.get(id))!.sale).toMatchObject({ price_cents: 900, sold_at: "2026-04-01T12:00:00.000Z", platform: "other" });
   });
 
+  it("keeps what somebody else corrected meanwhile when only another part is changed", async () => {
+    const { id } = await newProduct();
+    await sell(id);
+    await store.setSale(id, { price_cents: 2500, sold_by: "Ben" });
+    const response = await call("POST", `/api/products/${id}/sale`, { json: { edit: true, platform: "other" } });
+    expect(response.status).toBe(200);
+    expect((await store.get(id))!.sale).toEqual({
+      price_cents: 2500,
+      sold_at: "2026-03-05T12:00:00.000Z",
+      platform: "other",
+      sold_by: "Ben",
+    });
+  });
+
+  it("writes only the parts that were sent", async () => {
+    const { id } = await newProduct();
+    await sell(id);
+    const setSale = vi.spyOn(store, "setSale");
+    await call("POST", `/api/products/${id}/sale`, { json: { edit: true, sold_by: "Ben" } });
+    expect(setSale).toHaveBeenCalledExactlyOnceWith(id, { sold_by: "Ben" });
+    setSale.mockRestore();
+  });
+
+  it("cannot be corrected in part when it is no longer there, or has no price", async () => {
+    const { id } = await newProduct();
+    const gone = await call("POST", `/api/products/${id}/sale`, { json: { edit: true, platform: "other" } });
+    expect(gone.status).toBe(400);
+    expect(await errorOf(gone)).toContain("no longer recorded as sold");
+    const old = await call("POST", `/api/products/${await migrated({})}/sale`, { json: { edit: true, platform: "other" } });
+    expect(old.status).toBe(400);
+    expect(await errorOf(old)).toContain("Enter the price");
+  });
+
+  it("needs every part when it is new", async () => {
+    const { id } = await newProduct();
+    for (const part of ["price_cents", "date", "platform", "sold_by"]) {
+      expect((await sell(id, { [part]: undefined })).status).toBe(400);
+    }
+  });
+
   it("keeps the time of a sale whose date stays", async () => {
     const id = await migrated({ price_cents: 500, sold_at: "2025-12-31T22:30:00.000Z" });
     await sell(id, { edit: true, date: "2025-12-31" });
