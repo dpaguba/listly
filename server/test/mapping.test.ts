@@ -185,6 +185,12 @@ describe("rows filled in by hand", () => {
     expect(second.key).toBe(first.key);
   });
 
+  it("tells apart external links that differ only in their query", () => {
+    const files = [1, 2].map((id) => ({ name: "x", type: "external", external: { url: `https://img.test/image?id=${id}` } }));
+    const [first, second] = fromPage(row({ ...title("x"), Photos: { files } })).photos;
+    expect(first!.key).not.toBe(second!.key);
+  });
+
   it("loads a photo added as an external link", () => {
     const files = [{ name: "x", type: "external", external: { url: "https://img.test/x.jpg" } }];
     expect(fromPage(row({ Photos: { files } })).photos).toEqual([

@@ -162,8 +162,9 @@ export function readFiles(page: PageObjectResponse): FileEntry[] {
 
 function toPhoto(entry: FileEntry): Photo {
   const url = entry.type === "file" ? entry.file.url : entry.external.url;
-  const urlPath = URL.canParse(url) ? new URL(url).pathname : url;
-  return { key: createHash("sha256").update(urlPath).digest("hex"), name: entry.name, url };
+  // The query of a file in Notion is a signature that changes on every read. That of a link names the picture.
+  const lasting = entry.type === "file" && URL.canParse(url) ? new URL(url).pathname : url;
+  return { key: createHash("sha256").update(lasting).digest("hex"), name: entry.name, url };
 }
 
 /** An option somebody added by hand may mean "online", so it must not look publishable. */
