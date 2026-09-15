@@ -7,9 +7,11 @@ import type { Product, SalesReport } from "./types";
 export interface Shown<T> {
   /** The last known state. Null until there is any. */
   data: T | null;
-  /** Why the last attempt to read it failed. */
+  /** Why it may be out of date. Only a fresh read that succeeds takes it away. */
   error: string | null;
   refreshing: boolean;
+  /** When the last fresh read began: nothing shown is older. Null when there was none yet. */
+  readAt: number | null;
 }
 
 /** What this page has read so far, so that a screen starts with it and is brought up to date behind the
@@ -24,8 +26,11 @@ export interface Cache {
   refreshProducts(): void;
   reloadProducts(): void;
   product(id: string): Product | null;
-  /** A product as it was just saved or read. */
-  put(product: Product): void;
+  /** Marks the beginning of a read, for `put`. */
+  begin(): number;
+  /** A product as it was just saved, or as it was read since `began`. A read that began before a newer
+   * list or save is left out. */
+  put(product: Product, began?: number): void;
   /** A product that is gone. */
   drop(id: string): void;
   /** Null is the newest year with sales. */
@@ -33,22 +38,40 @@ export interface Cache {
   visitSales(year: number | null): void;
   refreshSales(year: number | null): void;
   reloadSales(year: number | null): void;
+  /** Another year on the same visit. It takes what the server has in memory only if that is fresh. */
+  chooseSales(year: number | null): void;
 }
 
-const NOTHING = { data: null, error: null, refreshing: false };
+const NOTHING = { data: null, error: null, refreshing: false, readAt: null };
 
 export function createCache(): Cache {
   const listeners = new Set<() => void>();
   /** Counts requests and changes, to tell which of two is newer. */
   let moment = 0;
 
+  /** The fresh reads of the resources that the server answers from one list. */
+  interface FreshReads {
+    /** Whether the last one succeeded and none is running. */
+    upToDate: boolean;
+    readAt: number | null;
+  }
+
   /** One thing on the server, read by one request or several. */
-  function resource<T>(read: (fresh: boolean) => Promise<T>, take: (answer: T, began: number) => T) {
+  function resource<T>(
+    read: (fresh: boolean) => Promise<T>,
+    take: (answer: T, began: number) => T,
+    freshReads: FreshReads = { upToDate: false, readAt: null },
+  ) {
     let state: Shown<T> = NOTHING;
     let running = 0;
     let freshRunning = false;
-    let latest = 0;
+    /** Asked for while one was running, which may have missed the reason. */
+    let again = false;
+    /** The beginning of the newest request that was taken over, of any kind and fresh. */
     let applied = 0;
+    let freshApplied = 0;
+    /** The newest failure of a request to the server's memory. */
+    let failed: { began: number; error: string } | null = null;
 
     const set = (next: Partial<Shown<T>>) => {
       state = { ...state, ...next };
@@ -56,30 +79,49 @@ export function createCache(): Cache {
     };
 
     const load = async (fresh: boolean) => {
-      if (fresh && freshRunning) return;
-      const began = (latest = ++moment);
+      if (fresh && freshRunning) {
+        again = true;
+        return;
+      }
+      const began = ++moment;
+      const time = Date.now();
       running += 1;
-      if (fresh) freshRunning = true;
+      if (fresh) {
+        freshRunning = true;
+        freshReads.upToDate = false;
+      }
       set({ refreshing: true });
       let next: Partial<Shown<T>> = {};
       try {
         const answer = await read(fresh);
+        if (fresh) {
+          freshApplied = began;
+          freshReads.upToDate = true;
+          freshReads.readAt = time;
+          next.error = failed && failed.began > began ? failed.error : null;
+        }
         // The server's memory can be older than what a fresh read has brought meanwhile.
         if (fresh || began > applied) {
-          applied = began;
-          next = { data: take(answer, began), error: null };
+          applied = Math.max(applied, began);
+          next = { ...next, data: take(answer, began), readAt: freshReads.readAt };
         }
       } catch (error) {
-        if (began === latest) next = { error: messageOf(error) };
+        if (!fresh) failed = { began, error: messageOf(error) };
+        // While a fresh read runs, it is the one to tell.
+        if (fresh || !freshRunning) next = { error: messageOf(error) };
       }
       running -= 1;
       if (fresh) freshRunning = false;
-      set({ ...next, refreshing: running > 0 });
+      const oneMore = fresh && again;
+      if (oneMore) again = false;
+      set({ ...next, refreshing: running > 0 || oneMore });
+      if (oneMore) void load(true);
     };
 
     return {
       get: () => state,
       set,
+      freshSince: () => freshApplied,
       reload: () => void load(false),
       refresh: () => void load(true),
       visit() {
@@ -105,13 +147,15 @@ export function createCache(): Cache {
     },
   );
 
-  function change(id: string, product: Product | null) {
-    single.set(id, { at: ++moment, product });
+  function change(id: string, product: Product | null, at = ++moment) {
+    if (at < products.freshSince() || at < (single.get(id)?.at ?? 0)) return;
+    single.set(id, { at, product });
     const { data } = products.get();
     const others = data?.filter((other) => other.id !== id);
     products.set({ data: others ? newestFirst(product ? [...others, product] : others) : null });
   }
 
+  const salesReads: FreshReads = { upToDate: false, readAt: null };
   const years = new Map<number | null, ReturnType<typeof resource<SalesReport>>>();
 
   function salesOf(year: number | null) {
@@ -120,9 +164,12 @@ export function createCache(): Cache {
       sales = resource<SalesReport>(
         (fresh) => (fresh ? readSales(year ?? undefined, { fresh }) : readSales(year ?? undefined)),
         (report) => {
-          if (year === null && report.year !== null) salesOf(report.year).set({ data: report });
+          if (year === null && report.year !== null) {
+            salesOf(report.year).set({ data: report, readAt: salesReads.readAt });
+          }
           return report;
         },
+        salesReads,
       );
       years.set(year, sales);
     }
@@ -142,12 +189,18 @@ export function createCache(): Cache {
       const known = single.get(id);
       return known ? known.product : (products.get().data?.find((product) => product.id === id) ?? null);
     },
-    put: (product) => change(product.id, product),
+    begin: () => ++moment,
+    put: (product, began) => change(product.id, product, began),
     drop: (id) => change(id, null),
     sales: (year) => salesOf(year).get(),
     visitSales: (year) => salesOf(year).visit(),
     refreshSales: (year) => salesOf(year).refresh(),
     reloadSales: (year) => salesOf(year).reload(),
+    chooseSales(year) {
+      const sales = salesOf(year);
+      if (salesReads.upToDate && sales.get().error === null) sales.reload();
+      else sales.visit();
+    },
   };
 }
 

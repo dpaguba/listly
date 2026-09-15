@@ -34,7 +34,7 @@ describe("the products", () => {
     const { open, request } = answers<Product[]>();
     api.listProducts.mockImplementation(request);
     const cache = createCache();
-    expect(cache.products()).toEqual({ data: null, error: null, refreshing: false });
+    expect(cache.products()).toEqual({ data: null, error: null, refreshing: false, readAt: null });
     cache.visitProducts();
     expect(api.listProducts.mock.calls).toEqual([[{ fresh: false }], [{ fresh: true }]]);
 
@@ -137,7 +137,7 @@ describe("the products", () => {
     expect(cache.products().error).toBeNull();
     open[1]!.succeed([]);
     await settle();
-    expect(cache.products()).toEqual({ data: [], error: null, refreshing: false });
+    expect(cache.products()).toMatchObject({ data: [], error: null, refreshing: false });
   });
 
   it("ignore an answer from memory that arrives after a fresh one", async () => {
@@ -150,6 +150,155 @@ describe("the products", () => {
     open[0]!.succeed([product("p1", "old")]);
     await settle();
     expect(cache.products().data![0]!.title).toBe("new");
+  });
+});
+
+describe("how old the products are", () => {
+  const offline = () => api.listProducts.mockRejectedValueOnce(new Error("offline"));
+  const loaded = async () => {
+    const cache = createCache();
+    cache.visitProducts();
+    await settle();
+    return cache;
+  };
+
+  it("is told by when the last fresh read began, not by answers from the server's memory", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1000 });
+    const { open, request } = answers<Product[]>();
+    api.listProducts.mockImplementation(request);
+    const cache = createCache();
+    cache.visitProducts();
+    open[0]!.succeed([]);
+    await settle();
+    expect(cache.products().readAt).toBeNull();
+    vi.setSystemTime(2000);
+    open[1]!.succeed([]);
+    await settle();
+    expect(cache.products().readAt).toBe(1000);
+    cache.reloadProducts();
+    open[2]!.succeed([]);
+    await settle();
+    expect(cache.products().readAt).toBe(1000);
+    vi.useRealTimers();
+  });
+
+  it("stays doubtful after a failed refresh, also when the server's memory answers later", async () => {
+    const cache = await loaded();
+    offline();
+    cache.refreshProducts();
+    await settle();
+    cache.reloadProducts();
+    await settle();
+    expect(cache.products().error).toBe("offline");
+    cache.refreshProducts();
+    await settle();
+    expect(cache.products().error).toBeNull();
+  });
+
+  it("is doubtful when the refresh fails while a newer look into the server's memory runs", async () => {
+    const cache = await loaded();
+    const { open, request } = answers<Product[]>();
+    api.listProducts.mockImplementation(request);
+    cache.refreshProducts();
+    cache.reloadProducts();
+    open[0]!.fail(new Error("offline"));
+    await settle();
+    open[1]!.succeed([product("p1")]);
+    await settle();
+    expect(cache.products()).toMatchObject({ error: "offline", refreshing: false });
+  });
+
+  it("is doubtful when a change could not be read, though an older refresh succeeds", async () => {
+    const cache = await loaded();
+    const { open, request } = answers<Product[]>();
+    api.listProducts.mockImplementation(request);
+    cache.refreshProducts();
+    cache.reloadProducts();
+    open[1]!.fail(new Error("offline"));
+    await settle();
+    open[0]!.succeed([product("p1")]);
+    await settle();
+    expect(cache.products().error).toBe("offline");
+  });
+
+  it("is brought up to date once more when a refresh was asked for during another", async () => {
+    const { open, request } = answers<Product[]>();
+    api.listProducts.mockImplementation(request);
+    const cache = createCache();
+    cache.refreshProducts();
+    cache.refreshProducts();
+    cache.refreshProducts();
+    open[0]!.succeed([product("p1", "old")]);
+    await settle();
+    expect(api.listProducts).toHaveBeenCalledTimes(2);
+    expect(cache.products().refreshing).toBe(true);
+    open[1]!.succeed([product("p1", "new")]);
+    await settle();
+    expect(cache.products()).toMatchObject({ data: [{ title: "new" }], refreshing: false });
+    expect(api.listProducts).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not go back to a product whose reading began before the list or a save", async () => {
+    const cache = await loaded();
+    const beforeList = cache.begin();
+    api.listProducts.mockResolvedValueOnce([product("p1", "from the list")]);
+    cache.refreshProducts();
+    await settle();
+    cache.put(product("p1", "old"), beforeList);
+    expect(cache.product("p1")?.title).toBe("from the list");
+
+    const beforeSave = cache.begin();
+    cache.put(product("p1", "saved"));
+    cache.put(product("p1", "old"), beforeSave);
+    expect(cache.product("p1")?.title).toBe("saved");
+    cache.put(product("p1", "read again"), cache.begin());
+    expect(cache.product("p1")?.title).toBe("read again");
+  });
+});
+
+describe("another year", () => {
+  const years = () => api.readSales.mock.calls;
+
+  it("is read freshly while the first fresh read still runs, or after it failed", async () => {
+    for (const fails of [false, true]) {
+      const { open, request } = answers<SalesReport>();
+      api.readSales.mockReset().mockImplementation(request);
+      const cache = createCache();
+      cache.visitSales(null);
+      if (fails) {
+        open[1]!.fail(new Error("offline"));
+        await settle();
+      }
+      cache.chooseSales(2025);
+      expect(years().slice(2)).toEqual([[2025], [2025, { fresh: true }]]);
+      expect(cache.sales(2025).refreshing).toBe(true);
+    }
+  });
+
+  it("comes from the server's memory after a fresh read, and is as old as that", async () => {
+    const cache = createCache();
+    cache.visitSales(null);
+    await settle();
+    api.readSales.mockClear();
+    cache.chooseSales(2025);
+    await settle();
+    expect(years()).toEqual([[2025]]);
+    expect(cache.sales(2025).readAt).toBe(cache.sales(null).readAt);
+    expect(cache.sales(2025).readAt).not.toBeNull();
+  });
+
+  it("is read freshly when its own last refresh had failed", async () => {
+    const cache = createCache();
+    cache.visitSales(2025);
+    await settle();
+    api.readSales.mockRejectedValueOnce(new Error("offline"));
+    cache.refreshSales(2025);
+    await settle();
+    cache.refreshSales(2026);
+    await settle();
+    cache.chooseSales(2025);
+    await settle();
+    expect(cache.sales(2025).error).toBeNull();
   });
 });
 

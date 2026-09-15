@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+
+import { scrollOf, usePlace } from "./router";
 
 /** Calls back when the person comes back to this window, as something may have changed elsewhere. */
 export function useOnReturn(callback: () => void): void {
@@ -7,16 +9,35 @@ export function useOnReturn(callback: () => void): void {
     latest.current = callback;
   });
   useEffect(() => {
-    const onReturn = () => {
-      if (document.visibilityState === "visible") latest.current();
+    // The browser may report one return twice: that the page is visible, and that it has the focus.
+    let away = true;
+    const onLeave = () => {
+      away = true;
     };
+    const onReturn = () => {
+      if (!away) return;
+      away = false;
+      latest.current();
+    };
+    const onVisibility = () => (document.visibilityState === "visible" ? onReturn() : onLeave());
+    window.addEventListener("blur", onLeave);
     window.addEventListener("focus", onReturn);
-    document.addEventListener("visibilitychange", onReturn);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      window.removeEventListener("blur", onLeave);
       window.removeEventListener("focus", onReturn);
-      document.removeEventListener("visibilitychange", onReturn);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
+}
+
+/** Scrolls to where this screen was left, once it is there: what stands in for it while it loads is
+ * not long enough. */
+export function useScrollWhenReady(ready: boolean): void {
+  const place = usePlace();
+  useLayoutEffect(() => {
+    if (ready) window.scrollTo(0, scrollOf(place));
+  }, [ready]);
 }
 
 /** The name of the browser tab. */
