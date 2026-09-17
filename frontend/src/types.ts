@@ -51,15 +51,16 @@ export interface Sale {
 }
 
 /** What is sent to record or correct a sale. Null leaves a part that was never recorded empty. */
-export interface SaleInput {
-  /** Whether a recorded sale is being corrected. A new one never replaces what is there. */
-  edit: boolean;
+interface SaleParts {
   price_cents: number;
   /** YYYY-MM-DD, the day in Berlin. */
   date: string | null;
   platform: SalePlatform | null;
   sold_by: string | null;
 }
+
+/** A new sale never replaces one that is there. A correction holds only the parts that were changed. */
+export type SaleInput = ({ edit: false } & SaleParts) | ({ edit: true } & Partial<SaleParts>);
 
 export interface SoldItem {
   id: string;

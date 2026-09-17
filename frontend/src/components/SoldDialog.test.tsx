@@ -174,7 +174,26 @@ describe("a saved sale", () => {
     open(sold({ price_cents: 900, sold_at, platform: "other", sold_by: "Mia" }));
     expect(date()).toHaveValue("");
     await save();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ edit: true, date: null }));
+    expect(onSave).toHaveBeenCalledWith({ edit: true });
+  });
+
+  const SALE = { price_cents: 900, sold_at: "2025-12-31T22:30:00.000Z", platform: "other", sold_by: "Mia" } as const;
+
+  it("sends only what was changed, so that newer values in Notion stay", async () => {
+    open(sold(SALE));
+    await choose("Vinted");
+    await save();
+    expect(onSave).toHaveBeenCalledWith({ edit: true, platform: "vinted" });
+  });
+
+  it("does not count what was changed back", async () => {
+    open(sold(SALE));
+    await userEvent.clear(price());
+    await userEvent.type(price(), "10");
+    await choose("Vinted");
+    await choose("Other");
+    await save();
+    expect(onSave).toHaveBeenCalledWith({ edit: true, price_cents: 1000 });
   });
 
   it("invents nothing that was never recorded", async () => {
@@ -183,7 +202,7 @@ describe("a saved sale", () => {
     expect(platform()).toHaveTextContent("Not recorded");
     expect(seller()).toHaveValue("");
     await save();
-    expect(onSave).toHaveBeenCalledWith({ edit: true, price_cents: 900, date: null, platform: null, sold_by: null });
+    expect(onSave).toHaveBeenCalledWith({ edit: true });
     expect(api.readUser).not.toHaveBeenCalled();
   });
 });

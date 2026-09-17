@@ -78,7 +78,16 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
     if (!platform && (!editing || recorded?.platform)) return "Choose where it was sold.";
     const sold_by = seller.trim();
     if (!sold_by && (!editing || recorded?.sold_by)) return "Enter who sold it.";
-    return { edit: editing, price_cents, date: date || null, platform: platform || null, sold_by: sold_by || null };
+    const sale = { price_cents, date: date || null, platform: platform || null, sold_by: sold_by || null };
+    if (!editing) return { edit: false, ...sale };
+    // What was not touched is left out, because somebody may have corrected it meanwhile.
+    return {
+      edit: true,
+      ...(price_cents !== recorded?.price_cents && { price_cents }),
+      ...(sale.date !== recordedDay && { date: sale.date }),
+      ...(sale.platform !== (recorded?.platform ?? null) && { platform: sale.platform }),
+      ...(sale.sold_by !== (recorded?.sold_by ?? null) && { sold_by: sale.sold_by }),
+    };
   };
 
   const submit = async (event: FormEvent) => {
