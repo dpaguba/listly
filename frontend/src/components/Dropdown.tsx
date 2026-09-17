@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { describedBy, FieldError } from "./Field";
+
 /** Height the list is allowed to take before it starts scrolling. */
 export const LIST_MAX_HEIGHT = 340;
 const GAP = 12;
@@ -17,7 +19,7 @@ export function shouldDropUp(spaceBelow: number, spaceAbove: number): boolean {
 interface DropdownProps<T extends string> {
   label: string;
   hint?: string;
-  invalid?: boolean;
+  error?: string | null;
   value: T | "";
   options: { value: T; label: string }[];
   onChange: (value: T | null) => void;
@@ -32,7 +34,7 @@ interface DropdownProps<T extends string> {
 export function Dropdown<T extends string>({
   label,
   hint,
-  invalid,
+  error,
   value,
   options,
   onChange,
@@ -140,7 +142,7 @@ export function Dropdown<T extends string>({
           role="combobox"
           aria-labelledby={labelId}
           aria-expanded={open}
-          aria-invalid={invalid || undefined}
+          {...describedBy(listId, error)}
           aria-haspopup="listbox"
           aria-controls={open ? listId : undefined}
           aria-activedescendant={open ? optionId(active) : undefined}
@@ -181,6 +183,7 @@ export function Dropdown<T extends string>({
           </ul>
         )}
       </div>
+      <FieldError id={listId} error={error} />
     </div>
   );
 }

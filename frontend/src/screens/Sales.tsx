@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { photoUrl, watchProducts } from "../api";
 import { useCache, useSales } from "../cache";
+import { Freshness } from "../components/Freshness";
 import { Icon } from "../components/Icon";
 import { Link } from "../components/Link";
-import { SalesSkeleton } from "../components/Skeleton";
+import { SalesSkeleton, YearsSkeleton } from "../components/Skeleton";
 import { formatDay, monthName } from "../dates";
-import { useOnReturn, useTitle } from "../hooks";
+import { useOnReturn, useScrollWhenReady, useTitle } from "../hooks";
 import { formatEuros } from "../money";
 import { navigate, usePlace } from "../router";
 import { productPath } from "../routes";
@@ -22,7 +23,7 @@ export function Sales({ onOpen }: SalesProps) {
   const asked = /^\d{4}$/.exec(new URLSearchParams(search).get("year") ?? "")?.[0];
   /** Null is the newest year with sales, which the server knows. */
   const chosen = asked ? Number(asked) : null;
-  const { data, error, refreshing } = useSales(cache, chosen);
+  const { data, error, refreshing, readAt } = useSales(cache, chosen);
   /** Stays, greyed out, while another year is read. */
   const [last, setLast] = useState(data);
   if (data && data !== last) setLast(data);
@@ -30,10 +31,10 @@ export function Sales({ onOpen }: SalesProps) {
   const visited = useRef(false);
 
   useTitle("Sales");
+  useScrollWhenReady(report !== null);
 
   useEffect(() => {
-    // The visit brings the server up to date, so that another year needs no fresh read of its own.
-    if (visited.current) cache.reloadSales(chosen);
+    if (visited.current) cache.chooseSales(chosen);
     else cache.visitSales(chosen);
     visited.current = true;
     return watchProducts((id) => (id === null ? cache.refreshSales(chosen) : cache.reloadSales(chosen)));
@@ -44,9 +45,7 @@ export function Sales({ onOpen }: SalesProps) {
     <div className="narrow sales-page">
       <div className="page-head">
         <h1 tabIndex={-1}>Sales</h1>
-        <p className={refreshing && data ? "updating on" : "updating"} aria-hidden="true">
-          Updating
-        </p>
+        {!report && !error && <YearsSkeleton />}
         {report && report.years.length > 0 && (
           <div className="filters" role="group" aria-label="Year">
             {report.years.map((each) => (
@@ -61,13 +60,21 @@ export function Sales({ onOpen }: SalesProps) {
             ))}
           </div>
         )}
+        {report && (
+          <Freshness
+            refreshing={refreshing}
+            error={error}
+            readAt={readAt}
+            onRefresh={() => cache.refreshSales(chosen)}
+          />
+        )}
       </div>
 
       {error && (
         <div className={report ? "banner error" : "empty failed"} role="alert">
           <span>{report ? `These numbers may be out of date. ${error}` : error}</span>
-          <button onClick={() => cache.refreshSales(chosen)} disabled={refreshing}>
-            Try again
+          <button onClick={() => cache.refreshSales(chosen)}>
+            {refreshing ? "Trying again…" : "Try again"}
           </button>
         </div>
       )}

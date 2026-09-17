@@ -3,8 +3,22 @@ import { useId } from "react";
 interface FieldBaseProps {
   label: string;
   hint?: string;
-  /** Whether what it holds is wrong or could not be saved. The reason is told elsewhere. */
-  invalid?: boolean;
+  /** Why what it holds was not saved. */
+  error?: string | null;
+}
+
+/** Ties a control to its error message. */
+export function describedBy(id: string, error: string | null | undefined) {
+  return error ? { "aria-invalid": true, "aria-describedby": `${id}-error` } : {};
+}
+
+export function FieldError({ id, error }: { id: string; error: string | null | undefined }) {
+  if (!error) return null;
+  return (
+    <p id={`${id}-error`} className="field-error" role="alert">
+      {error}
+    </p>
+  );
 }
 
 interface TextFieldProps extends FieldBaseProps {
@@ -21,7 +35,7 @@ interface TextFieldProps extends FieldBaseProps {
 export function TextField({
   label,
   hint,
-  invalid,
+  error,
   type = "text",
   min,
   max,
@@ -43,11 +57,12 @@ export function TextField({
         min={min}
         max={max}
         value={value ?? ""}
-        aria-invalid={invalid || undefined}
+        {...describedBy(id, error)}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         onBlur={(event) => onCommit?.(event.target.value)}
       />
+      <FieldError id={id} error={error} />
     </div>
   );
 }
@@ -65,7 +80,7 @@ interface TextAreaProps extends FieldBaseProps {
 export function TextArea({
   label,
   hint,
-  invalid,
+  error,
   rows = 4,
   value,
   onChange,
@@ -85,13 +100,14 @@ export function TextArea({
         id={id}
         rows={rows}
         value={value}
-        aria-invalid={invalid || undefined}
+        {...describedBy(id, error)}
         placeholder={placeholder}
         className={className}
         readOnly={readOnly}
         onChange={(event) => onChange(event.target.value)}
         onBlur={(event) => onCommit?.(event.target.value)}
       />
+      <FieldError id={id} error={error} />
     </div>
   );
 }

@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 
 import { messageOf, readProduct } from "../api";
 import { useCache } from "../cache";
+import { BackButton } from "../components/BackButton";
 import { ProductSkeleton } from "../components/Skeleton";
+import { useScrollWhenReady } from "../hooks";
 import { ProductScreen } from "./Product";
 
 interface ProductPageProps {
@@ -18,17 +20,19 @@ export function ProductPage({ id, onBack, onGone, onMissing }: ProductPageProps)
   const cache = useCache();
   const [remembered] = useState(() => cache.product(id));
   const [product, setProduct] = useState(remembered);
+  useScrollWhenReady(product !== null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(1);
 
   useEffect(() => {
     if (product) return;
     let cancelled = false;
+    const began = cache.begin();
     readProduct(id)
       .then((read) => {
         if (cancelled) return;
         if (!read) return onMissing();
-        cache.put(read);
+        cache.put(read, began);
         setProduct(read);
       })
       .catch((failure) => {
@@ -42,12 +46,12 @@ export function ProductPage({ id, onBack, onGone, onMissing }: ProductPageProps)
   if (product) {
     return <ProductScreen product={product} remembered={remembered !== null} onBack={onBack} onGone={onGone} />;
   }
-  if (!error) return <ProductSkeleton />;
+  if (!error) return <ProductSkeleton onBack={onBack} />;
   return (
-    <div className="empty failed" role="alert">
-      <span>{error}</span>
-      <div className="actions">
-        <button onClick={onBack}>Back</button>
+    <>
+      <BackButton onClick={onBack} />
+      <div className="empty failed" role="alert">
+        <span>{error}</span>
         <button
           onClick={() => {
             setError(null);
@@ -57,6 +61,6 @@ export function ProductPage({ id, onBack, onGone, onMissing }: ProductPageProps)
           Try again
         </button>
       </div>
-    </div>
+    </>
   );
 }

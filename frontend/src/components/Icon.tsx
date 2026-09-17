@@ -6,6 +6,7 @@ const PATHS = {
   close: "M6 6l12 12M18 6L6 18",
   external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
   photo: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9.5h.01",
+  refresh: "M19 12a7 7 0 1 1-2-4.9M17 3v4h-4",
   enlarge: "M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5",
 } as const;
 

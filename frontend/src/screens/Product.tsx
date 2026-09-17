@@ -18,12 +18,13 @@ import {
   watchProducts,
 } from "../api";
 import { useCache } from "../cache";
+import { BackButton } from "../components/BackButton";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Dropdown } from "../components/Dropdown";
 import { TextArea, TextField } from "../components/Field";
+import { Freshness } from "../components/Freshness";
 import { Gallery } from "../components/Gallery";
-import { Icon } from "../components/Icon";
 import { PlatformBlock } from "../components/PlatformBlock";
 import { PriceTag } from "../components/PriceTag";
 import { SoldDialog } from "../components/SoldDialog";
@@ -145,13 +146,13 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
   const panel = useRef<HTMLHeadingElement>(null);
   const id = initial.id;
 
-  useTitle(product.title || "Untitled");
+  /** How many reads are running. */
+  const [reading, setReading] = useState(0);
+  const [readAt, setReadAt] = useState(() => (remembered ? null : Date.now()));
+  /** Why the product may not be shown as it is in Notion. Stays until it was read or saved. */
+  const [outdated, setOutdated] = useState<string | null>(null);
 
-  /** Takes over the product as the server has it. */
-  const show = (saved: Product) => {
-    setProduct(saved);
-    cache.put(saved);
-  };
+  useTitle(product.title || "Untitled");
 
   const changeEdits = (next: Edits) => {
     latestEdits.current = next;
@@ -192,8 +193,7 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
         showSaved(await recordSale(id, sale));
       } catch (error) {
         // Somebody else may have sold or claimed it, and the page should say so.
-        const fresh = await readProduct(id).catch(() => null);
-        if (fresh) showSaved(fresh);
+        await readAgain();
         throw error;
       }
       closeSale();
@@ -217,16 +217,25 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
   const readAgain = async () => {
     if (deleting.current) return;
     const started = ++version.current;
+    const began = cache.begin();
+    const time = Date.now();
+    setReading((count) => count + 1);
     try {
       const fresh = await readProduct(id);
       if (started !== version.current) return;
-      if (fresh) show(fresh);
-      else {
+      if (fresh) {
+        setProduct(fresh);
+        cache.put(fresh, began);
+        setReadAt(time);
+        setOutdated(null);
+      } else {
         cache.drop(id);
-        setMessage({ kind: "err", text: "This product was deleted." });
+        setOutdated("This product was deleted.");
       }
     } catch (error) {
-      if (started === version.current) setMessage({ kind: "err", text: messageOf(error) });
+      if (started === version.current) setOutdated(`This product may be out of date. ${messageOf(error)}`);
+    } finally {
+      setReading((count) => count - 1);
     }
   };
 
@@ -249,9 +258,13 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
     return track(done);
   };
 
+  /** The answer to a save is the whole product as it is in Notion now. */
   const showSaved = (saved: Product) => {
     version.current += 1;
-    show(saved);
+    setProduct(saved);
+    cache.put(saved);
+    setReadAt(Date.now());
+    setOutdated(null);
   };
 
   const type = (name: FieldName, text: string) => {
@@ -289,10 +302,8 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
     value: edits[name]?.text ?? FIELDS[name].read(product),
     onChange: (text: string) => type(name, text),
     onCommit: () => commit(name),
-    invalid: Boolean(edits[name]?.error),
+    error: edits[name]?.error,
   });
-
-  const saveErrors = Object.values(edits).flatMap((edit) => edit.error ?? []);
 
   const openPanel = async () => {
     setBusy("prompt");
@@ -397,7 +408,8 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
         throw new Error("The product was not published, because a change on this page is not saved.");
       }
       await publishProduct(id, platform);
-      return readProduct(id);
+      await readAgain();
+      return null;
     });
 
   const release = () => {
@@ -427,11 +439,17 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
   return (
     <div className="product-page">
       <div className="product-head">
-        <button className="back" onClick={onBack}>
-          <Icon name="left" />
-          Back
-        </button>
+        <div className="product-bar">
+          <BackButton onClick={onBack} />
+          <Freshness refreshing={reading > 0} error={outdated} readAt={readAt} onRefresh={readAgain} />
+        </div>
         <h1 tabIndex={-1}>{product.title || "Untitled"}</h1>
+        {outdated && (
+          <div className="banner error" role="alert">
+            <span>{outdated}</span>
+            <button onClick={readAgain}>Try again</button>
+          </div>
+        )}
       </div>
 
       <Gallery productId={id} photos={product.photos} />
@@ -575,7 +593,7 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
             <Dropdown
               label={FIELDS.condition.label}
               value={field("condition").value as Condition | ""}
-              invalid={field("condition").invalid}
+              error={field("condition").error}
               options={CONDITION_OPTIONS}
               onChange={(value) => {
                 type("condition", value ?? "");
@@ -621,7 +639,6 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
         />
       )}
 
-      <Banner floating message={saveErrors.length > 0 ? { kind: "err", text: saveErrors.join("\n") } : null} />
       <Banner floating message={message} onDismiss={() => setMessage(null)} />
     </div>
   );

@@ -1,16 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { photoUrl, watchProducts } from "../api";
 import { useCache, useProducts } from "../cache";
+import { Freshness } from "../components/Freshness";
 import { Icon } from "../components/Icon";
 import { Link } from "../components/Link";
 import { PriceTag } from "../components/PriceTag";
 import { GridSkeleton } from "../components/Skeleton";
 import { ListingStatusPill, ProductStatusPill } from "../components/StatusPill";
-import { useOnReturn, useTitle } from "../hooks";
+import { useOnReturn, useScrollWhenReady, useTitle } from "../hooks";
 import { listPath, readQuery, search, sorted, SORTS, type ListQuery, type Sort } from "../list-query";
-import { navigate, scrollOf, usePlace } from "../router";
+import { navigate, usePlace } from "../router";
 import { productPath, routeOf } from "../routes";
 import { STATUS_FILTERS, STATUS_LABELS, type Product } from "../types";
 
@@ -24,7 +25,7 @@ interface ListProps {
 export function List({ onOpen }: ListProps) {
   const place = usePlace();
   const cache = useCache();
-  const { data: products, error, refreshing } = useProducts(cache);
+  const { data: products, error, refreshing, readAt } = useProducts(cache);
   const query = readQuery(place.search);
   /** The product whose photo moves to its place on the other screen. */
   const [moving, setMoving] = useState(() => {
@@ -40,11 +41,8 @@ export function List({ onOpen }: ListProps) {
   }, [cache]);
   useOnReturn(cache.refreshProducts);
 
-  // When nothing is known yet, the page is long enough only once the products are there.
   const ready = products !== null;
-  useLayoutEffect(() => {
-    if (ready) window.scrollTo(0, scrollOf(place));
-  }, [ready]);
+  useScrollWhenReady(ready);
 
   const found = useMemo(() => search(products ?? [], query.text), [products, query.text]);
   const shown = useMemo(
@@ -68,9 +66,9 @@ export function List({ onOpen }: ListProps) {
             {shown.length === products.length ? products.length : `${shown.length} of ${products.length}`}
           </p>
         )}
-        <p className={refreshing && ready ? "updating on" : "updating"} aria-hidden="true">
-          Updating
-        </p>
+        {ready && (
+          <Freshness refreshing={refreshing} error={error} readAt={readAt} onRefresh={cache.refreshProducts} />
+        )}
       </div>
 
       {(!ready || products.length > 0) && (
@@ -81,7 +79,7 @@ export function List({ onOpen }: ListProps) {
               return (
                 <button
                   key={value || "all"}
-                  className={count === 0 && ready ? "filter none" : "filter"}
+                  className="filter"
                   aria-pressed={query.status === value}
                   onClick={() => change({ status: value })}
                 >
@@ -119,8 +117,8 @@ export function List({ onOpen }: ListProps) {
       {error && (
         <div className={ready ? "banner error" : "empty failed"} role="alert">
           <span>{ready ? `This list may be out of date. ${error}` : error}</span>
-          <button onClick={cache.refreshProducts} disabled={refreshing}>
-            Try again
+          <button onClick={cache.refreshProducts}>
+            {refreshing ? "Trying again…" : "Try again"}
           </button>
         </div>
       )}
