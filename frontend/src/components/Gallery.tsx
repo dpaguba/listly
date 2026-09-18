@@ -81,12 +81,17 @@ function LargeView({ productId, photos, index, onIndex, onClose }: LargeViewProp
     }
   }, [productId, photos, index]);
 
+  /** The buttons at the ends are not `disabled`, because they would lose the focus, and with it the keys. */
+  const show = (target: number) => {
+    if (photos[target]) onIndex(target);
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     const targets: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: last };
     const target = targets[event.key];
     if (target === undefined) return;
     event.preventDefault();
-    if (photos[target]) onIndex(target);
+    show(target);
   };
 
   return (
@@ -94,10 +99,10 @@ function LargeView({ productId, photos, index, onIndex, onClose }: LargeViewProp
       <div className="large-photo" onClick={(event) => event.target === event.currentTarget && onClose()}>
         <img key={photos[index]!.key} src={photoUrl(productId, photos[index]!)} alt={`Photo ${index + 1}`} />
       </div>
-      <button className="icon-button previous" aria-label="Previous photo" disabled={index === 0} onClick={() => onIndex(index - 1)}>
+      <button className="icon-button previous" aria-label="Previous photo" aria-disabled={index === 0} onClick={() => show(index - 1)}>
         <Icon name="left" />
       </button>
-      <button className="icon-button next" aria-label="Next photo" disabled={index === last} onClick={() => onIndex(index + 1)}>
+      <button className="icon-button next" aria-label="Next photo" aria-disabled={index === last} onClick={() => show(index + 1)}>
         <Icon name="right" />
       </button>
       <p className="counter" aria-live="polite">

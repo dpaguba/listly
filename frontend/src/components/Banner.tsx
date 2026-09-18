@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { toastRegion } from "../toasts";
 import { Icon } from "./Icon";
 
 export type BannerMessage = { kind: "ok" | "err"; text: string } | null;
@@ -38,16 +39,5 @@ export function Banner({ message, onDismiss, autoDismissMs = 4000, floating = fa
       )}
     </div>
   );
-  return isError && !floating ? banner : createPortal(banner, toasts());
-}
-
-/** Where all floating messages are stacked. */
-function toasts(): HTMLElement {
-  let element = document.querySelector<HTMLElement>(".toasts");
-  if (!element) {
-    element = document.createElement("div");
-    element.className = "toasts";
-    document.body.append(element);
-  }
-  return element;
+  return isError && !floating ? banner : createPortal(banner, toastRegion());
 }
