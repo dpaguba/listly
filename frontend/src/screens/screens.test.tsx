@@ -367,7 +367,10 @@ describe("the product screen", () => {
       await retype(label, "before");
       await userEvent.tab();
     }
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Brand.*Size/s));
+    await waitFor(() => expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
+      expect.stringContaining("Brand"),
+      expect.stringContaining("Size"),
+    ]));
     await userEvent.click(screen.getByRole("button", { name: /rebuild the prompt/i }));
     await userEvent.type(await screen.findByLabelText(/json answer/i), "x");
     await userEvent.click(screen.getByRole("button", { name: "Apply the answer" }));
@@ -567,6 +570,7 @@ describe("the product screen", () => {
     await act(async () => apply());
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: Brand. Could not reach Notion.");
+    expect(brand).toHaveAccessibleDescription("Not saved: Brand. Could not reach Notion.");
     expect(brand).toHaveValue("Nike");
     expect(hasUnsaved()).toBe(true);
   });
@@ -576,6 +580,48 @@ describe("the product screen", () => {
     api.readProduct.mockResolvedValueOnce(null);
     changeElsewhere("p1");
     expect(await screen.findByRole("alert")).toHaveTextContent(/deleted/i);
+  });
+});
+
+describe("how old the product is", () => {
+  const age = () => document.querySelector(".freshness")!.textContent;
+  const openRemembered = () =>
+    render(<ProductScreen product={product()} remembered onBack={vi.fn()} onGone={vi.fn()} />);
+
+  it("is said beside it, and can be changed with a button", async () => {
+    let answer!: () => void;
+    api.readProduct.mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(product({ brand: "Lee" })))));
+    openRemembered();
+    expect(age()).toBe("Updating");
+    await act(async () => answer());
+    expect(age()).toMatch(/^Read at \d\d:\d\d$/);
+    stored = product({ brand: "Nike" });
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.getByLabelText("Brand")).toHaveValue("Nike"));
+  });
+
+  it("stays in doubt until a read succeeds", async () => {
+    api.readProduct.mockRejectedValueOnce(new Error("Could not reach Notion."));
+    openRemembered();
+    expect(await screen.findByRole("alert")).toHaveTextContent("This product may be out of date. Could not reach Notion.");
+    expect(age()).toBe("May be out of date");
+    expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(age()).toMatch(/^Read at/));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not go back to a read that began before a newer one", async () => {
+    openProduct();
+    let publishRead!: (read: Product) => void;
+    api.publishProduct.mockResolvedValue(undefined);
+    api.readProduct.mockReturnValueOnce(new Promise((resolve) => (publishRead = resolve)));
+    await userEvent.click(screen.getAllByRole("button", { name: "Publish" })[0]!);
+    stored = product({ brand: "Newer" });
+    changeElsewhere("p1");
+    await waitFor(() => expect(screen.getByLabelText("Brand")).toHaveValue("Newer"));
+    await act(async () => publishRead(product({ brand: "Older" })));
+    expect(screen.getByLabelText("Brand")).toHaveValue("Newer");
   });
 });
 
@@ -1009,7 +1055,16 @@ describe("the photos", () => {
     expect(large()).toHaveTextContent("2 / 3");
     await press("{ArrowRight}{ArrowRight}");
     expect(within(large()!).getByRole("img")).toHaveAttribute("src", "/photos/p1/k3");
-    expect(screen.getByRole("button", { name: "Next photo" })).toBeDisabled();
+    // At the end the button keeps the focus, so that the arrow keys go on working.
+    const next = screen.getByRole("button", { name: "Next photo" });
+    expect(next).toHaveAttribute("aria-disabled", "true");
+    await press("{ArrowLeft}");
+    await userEvent.click(next);
+    await userEvent.click(next);
+    expect(large()).toHaveTextContent("3 / 3");
+    expect(next).toHaveFocus();
+    await press("{ArrowLeft}");
+    expect(large()).toHaveTextContent("2 / 3");
     await press("{Home}");
     expect(large()).toHaveTextContent("1 / 3");
     await press("{Escape}");

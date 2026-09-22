@@ -7,6 +7,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { TextField } from "./Field";
 import { PlatformBlock } from "./PlatformBlock";
 import { ListingStatusPill, ProductStatusPill } from "./StatusPill";
+import { toastRegion } from "../toasts";
 import type { Listing } from "../types";
 
 describe("Banner", () => {
@@ -35,6 +36,22 @@ describe("Banner", () => {
   it("shows nothing when there is no message", () => {
     const { container } = render(<Banner message={null} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("a message while a dialog is open", () => {
+  it("is shown inside it, in a region that was there before", () => {
+    const region = toastRegion();
+    const dialog = (
+      <ConfirmDialog message="Delete?" confirmLabel="Yes" onConfirm={vi.fn()} onCancel={vi.fn()} />
+    );
+    const { rerender } = render(<>{dialog}</>);
+    rerender(<>{dialog}<Banner message={{ kind: "ok", text: "Saved." }} /></>);
+    expect(screen.getByRole("alertdialog")).toContainElement(screen.getByRole("status"));
+    expect(region).toContainElement(screen.getByRole("status"));
+    expect(region).toHaveAttribute("aria-live", "polite");
+    rerender(<><Banner message={{ kind: "ok", text: "Saved." }} /></>);
+    expect(document.body).toContainElement(region);
   });
 });
 

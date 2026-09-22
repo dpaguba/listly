@@ -132,6 +132,19 @@ describe("the sales screen", () => {
     expect(await screen.findByText(/nothing sold yet/i)).toBeInTheDocument();
   });
 
+  it("keeps saying that the numbers may be old when only the server's memory answers after a failure", async () => {
+    open();
+    await screen.findByText("19,50 €");
+    const age = () => document.querySelector(".freshness")!.textContent;
+    await vi.waitFor(() => expect(age()).toMatch(/^Read at/));
+    api.readSales.mockRejectedValueOnce(new Error("Could not reach Notion."));
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("may be out of date");
+    await act(async () => productChanged());
+    expect(screen.getByRole("alert")).toHaveTextContent("may be out of date");
+    expect(age()).toBe("May be out of date");
+  });
+
   it("reads again when a product changed", async () => {
     open();
     await screen.findByText("19,50 €");

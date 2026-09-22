@@ -142,6 +142,19 @@ describe("the browser's Back button", () => {
     api.listProducts.mockImplementation(async () => [PRODUCT]);
   });
 
+  it("is there while a product is read, and the product is scrolled to where it was", async () => {
+    sessionStorage.setItem("listly.scroll", JSON.stringify({ product: 900 }));
+    history.replaceState({ key: "product", index: 0, from: null }, "", "/products/p1");
+    let answer!: (product: typeof PRODUCT) => void;
+    api.readProduct.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    render(<App />);
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    const scrollTo = vi.spyOn(window, "scrollTo");
+    await act(async () => answer(PRODUCT));
+    expect(scrollTo).toHaveBeenCalledWith(0, 900);
+    scrollTo.mockRestore();
+  });
+
   it("asks before dropping a text that is not saved, and stays after a no", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     await openProduct();
