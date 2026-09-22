@@ -10,7 +10,6 @@ html {
   font-family: var(--font);
   font-size: 16px;
   line-height: 1.5;
-  scrollbar-gutter: stable;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -123,11 +122,11 @@ button:hover:not(:disabled),
 .btn:hover {
   background: var(--hover);
 }
-button:active:not(:disabled),
+button:active:not(:disabled, [aria-disabled="true"]),
 .btn:active {
   transform: scale(0.97);
 }
-button:disabled {
+button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -252,6 +251,13 @@ select {
   background-repeat: no-repeat;
 }
 
+.field-error {
+  margin-top: var(--space-1);
+  color: var(--danger);
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+}
+
 .checkbox {
   display: flex;
   align-items: center;
@@ -347,7 +353,6 @@ select {
   padding: 0 max(var(--space-5), calc((100% - 1320px) / 2));
   border-bottom: 1px solid var(--line);
   background: var(--bg);
-  view-transition-name: topbar;
 }
 .brand {
   display: inline-flex;
@@ -409,24 +414,31 @@ select {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-4);
+  min-height: var(--control);
   margin-bottom: var(--space-5);
 }
-.page-head > :is(button:first-of-type, .filters) {
+.page-head > :is(button:first-of-type, .freshness) {
   margin-left: auto;
 }
 .count {
   padding-top: 6px;
   font-variant-numeric: tabular-nums;
 }
-.updating {
-  padding-top: 6px;
+.freshness {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   color: var(--muted);
   font-size: var(--text-s);
-  opacity: 0;
-  transition: opacity var(--slow) var(--ease);
+  white-space: nowrap;
 }
-.updating.on {
-  opacity: 1;
+.freshness .icon-button {
+  margin-right: -12px;
+  color: inherit;
+}
+.freshness .icon {
+  width: 18px;
+  height: 18px;
 }
 
 .panel {
@@ -470,6 +482,9 @@ select {
   background: var(--success-wash);
   color: var(--success);
 }
+.banner button {
+  flex: none;
+}
 .banner {
   margin-bottom: var(--space-5);
 }
@@ -489,10 +504,9 @@ select {
   align-items: flex-end;
   gap: var(--space-2);
   pointer-events: none;
-  view-transition-name: toasts;
 }
 .toasts .banner {
-  max-width: min(380px, 100%);
+  max-width: min(400px, 100%);
   margin: 0;
   border: 1px solid currentColor;
   box-shadow: var(--shadow-high);
@@ -564,6 +578,13 @@ select {
   color: var(--text);
 }
 
+.price-tag {
+  display: inline-flex;
+}
+/* Its edge, so that it stands out from a white photo. */
+.card .price-tag {
+  filter: drop-shadow(0 0 0.75px rgb(10 20 22 / 0.7)) drop-shadow(0 1px 2px rgb(10 20 22 / 0.35));
+}
 /* A swing tag: cut to a point on the left, with a hole for the string. */
 .tag {
   display: inline-flex;
@@ -604,12 +625,13 @@ select {
   background: transparent;
   color: var(--muted);
 }
-.filter:hover:not(:disabled) {
+.filter:hover:not([aria-pressed="true"]) {
   background: var(--raised);
 }
-.filter[aria-pressed="true"] {
-  background: var(--accent-wash);
-  color: var(--accent);
+.filter[aria-pressed="true"],
+.filter[aria-pressed="true"]:hover {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .filter-count {
   font-weight: 500;
@@ -666,7 +688,7 @@ select {
 .card.over img {
   opacity: 0.5;
 }
-.card .tag {
+.card .price-tag {
   position: absolute;
   top: var(--space-3);
   left: var(--space-3);
@@ -711,7 +733,7 @@ select {
 
 .product-page {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-columns: minmax(0, 1fr) 400px;
   grid-template-areas:
     "head head"
     "gallery side"
@@ -722,8 +744,18 @@ select {
 .product-head {
   grid-area: head;
 }
+.product-head .banner {
+  margin: var(--space-4) 0 0;
+}
+.product-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-1);
+}
 .back {
-  margin: 0 0 var(--space-1) -12px;
+  margin: 0 0 0 -12px;
   padding: 0 var(--space-3) 0 var(--space-2);
 }
 .product-text {
@@ -1269,7 +1301,7 @@ progress {
 .sales-list li + li {
   border-top: 1px solid var(--line);
 }
-.sales-list a {
+.sales-list :is(a, .row) {
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -1422,6 +1454,9 @@ progress {
   background: var(--hover);
   animation: breathe 1.6s ease-in-out infinite alternate;
 }
+.sales-list .bone {
+  background: var(--hover);
+}
 .bone.line {
   height: 18px;
   margin-top: var(--space-1);
@@ -1433,7 +1468,19 @@ progress {
 .bone.title-line {
   width: min(420px, 80%);
   height: 38px;
-  margin-top: 48px;
+  margin-top: var(--space-1);
+}
+.bone.chip {
+  width: 58px;
+  height: 40px;
+}
+.bone.total-line {
+  width: 190px;
+  height: 82px;
+}
+.bone.total-line.small {
+  width: 90px;
+  height: 54px;
 }
 .bone.block {
   height: 150px;
@@ -1443,11 +1490,6 @@ progress {
 .bone.tall {
   height: 280px;
 }
-.bone.row-line {
-  height: 56px;
-  margin-bottom: var(--space-3);
-}
-
 /* ---------- Motion ---------- */
 
 @keyframes fade {
@@ -1473,13 +1515,21 @@ progress {
   }
 }
 
+/* Only the photo travels. The browser ignores clicks on whatever takes part in a transition, so the page
+ * itself stays out of it and fades in below. */
+:root {
+  view-transition-name: none;
+}
+::view-transition {
+  pointer-events: none;
+}
+.product-page,
+.narrow {
+  animation: fade var(--normal) var(--ease);
+}
 ::view-transition-group(*) {
   animation-duration: var(--slow);
   animation-timing-function: var(--ease);
-}
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: var(--normal);
 }
 ::view-transition-old(product-photo),
 ::view-transition-new(product-photo) {
@@ -1561,19 +1611,15 @@ progress {
   .list-tools {
     grid-template-columns: 1fr 140px;
   }
-  .list-tools .filters {
-    flex-wrap: nowrap;
-    margin: 0 calc(-1 * var(--space-4));
-    padding: 2px var(--space-4);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .filter {
-    flex: none;
+  .page-head .filters {
+    order: 1;
+    width: 100%;
   }
   .field-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: end;
+  }
+  .settings .field-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .sale-fields {
     gap: var(--space-3);
@@ -1581,9 +1627,11 @@ progress {
   input[type="date"] {
     padding: 0 var(--space-2);
   }
-  .card .tag {
+  .card .price-tag {
     top: var(--space-2);
     left: var(--space-2);
+  }
+  .card .tag {
     height: 28px;
     font-size: var(--text-s);
   }
