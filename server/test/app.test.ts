@@ -973,6 +973,14 @@ describe("sales", () => {
     expect(await errorOf(old)).toContain("Enter the price");
   });
 
+  it("cannot be corrected when the product is not recorded as sold any more, however much is sent", async () => {
+    const { id } = await newProduct();
+    const response = await sell(id, { edit: true });
+    expect(response.status).toBe(400);
+    expect(await errorOf(response)).toContain("no longer recorded as sold");
+    expect(await store.get(id)).toMatchObject({ status: "draft", sale: null });
+  });
+
   it("needs every part when it is new", async () => {
     const { id } = await newProduct();
     for (const part of ["price_cents", "date", "platform", "sold_by"]) {

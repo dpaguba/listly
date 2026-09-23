@@ -59,8 +59,7 @@ export function saleUpdate(product: Product, input: SaleInput, now = new Date())
     platform = recorded?.platform ?? null,
     sold_by = recorded?.sold_by ?? null,
   } = input;
-  const isPart = [input.price_cents, input.date, input.platform, input.sold_by].includes(undefined);
-  if (!isSold && isPart) return "This product is no longer recorded as sold. Press Cancel and look at it again.";
+  if (input.edit && !isSold) return "This product is no longer recorded as sold. Press Cancel and look at it again.";
 
   if (price_cents === null) return "Enter the price you really got. 0 means given away.";
   if (date === null) {
