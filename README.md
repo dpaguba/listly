@@ -136,7 +136,7 @@ On the first start Listly shows a short introduction: go through it or press **S
 
 The first page shows all products. Choose a status, type a title or brand, or change the order. Every page has its own address, so the browser's Back button, bookmarks and links in a new tab work.
 
-What you see is shown at once and brought up to date in the background: **Updating** stands beside the heading meanwhile. A change made on the other computer appears when you open a page or come back to the window.
+What you see is shown at once and brought up to date in the background: at the top right stands **Updating**, then when it was read. A change made on the other computer appears when you open a page, come back to the window or press the round arrow there. **May be out of date** means that the last try to read Notion failed.
 
 **New product**
 
@@ -181,7 +181,7 @@ For things you got rid of without selling them. Take the listing down first if t
 2. Type the price you really got (`0` means given away). Check date, platform and seller, then **Save**.
 3. Remove the listing on the platform yourself and press **Taken down**. Listly reminds you.
 
-**Edit sale** corrects a mistake. The **Sales** page shows totals per month and year.
+**Edit sale** corrects a mistake. Only what you change there is saved. The **Sales** page shows totals per month and year.
 
 ## 7. Stop before submitting
 
