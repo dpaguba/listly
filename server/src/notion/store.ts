@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { APIErrorCode, Client, isFullPage, isNotionClientError, type PageObjectResponse } from "@notionhq/client";
 import {
+  byNewest,
   MAX_PHOTOS,
   type Claim,
   type ListingPatch,
@@ -63,7 +64,7 @@ export class NotionStore implements ProductStore {
     // Filtered here and not in the query, so that rows with an empty or unknown status count as drafts.
     return products
       .filter((product) => !status || product.status === status)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      .sort(byNewest);
   }
 
   async get(id: string): Promise<Product | null> {

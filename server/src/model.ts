@@ -121,6 +121,11 @@ export interface Product {
   claim: RecordedClaim | null;
 }
 
+/** Newest first. Notion keeps only the minute, so the id decides within it: any order, but always the same. */
+export function byNewest(a: Product, b: Product): number {
+  return b.created_at.localeCompare(a.created_at) || (a.id < b.id ? -1 : 1);
+}
+
 export interface NewProduct {
   notes: string | null;
   listlyId?: string;

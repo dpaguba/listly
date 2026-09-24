@@ -32,6 +32,16 @@ describe("the kept product list", () => {
     expect(list).toHaveBeenCalledOnce();
   });
 
+  it("keeps one order for products of the same minute, however Notion returns them", async () => {
+    const { products, source, list } = setup();
+    const twins = ["b", "c", "a"].map((id) => makeProduct({ id, title: id, created_at: "2026-12-03T10:00:00.000Z" }));
+    for (const twin of twins) source.add(twin);
+    const first = titles(await products.read());
+    list.mockResolvedValueOnce([...(await source.list())].reverse());
+    expect(titles(await products.read({ fresh: true }))).toEqual(first);
+    expect(first).toEqual(["a", "b", "c", "Chair", "Lamp"]);
+  });
+
   it("shares a read that is running with somebody who takes any list", async () => {
     const { products, list } = setup();
     await Promise.all([products.read(), products.read(), products.read()]);

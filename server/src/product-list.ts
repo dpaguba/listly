@@ -1,7 +1,7 @@
 // The product list as the page shows it, kept in memory because reading it from Notion takes a second.
 // Only what is shown comes from here. Whatever decides (claims, publishing, sales, deleting, the recovery
 // at the start) uses `store`, whose reads always go to Notion.
-import type { Product, ProductStore } from "./model.js";
+import { byNewest, type Product, type ProductStore } from "./model.js";
 
 /** Only the first look at a page may be this old. The page asks for a fresh list right away. */
 const MAX_AGE_MS = 5 * 60_000;
@@ -123,5 +123,5 @@ export function createProductList(source: ProductStore, now: () => number = () =
 }
 
 function newestFirst(products: Map<string, Product>): Product[] {
-  return [...products.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return [...products.values()].sort(byNewest);
 }

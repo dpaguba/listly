@@ -85,6 +85,11 @@ describe("list", () => {
     expect(products.map((product) => product.created_at.slice(8, 10))).toEqual(["03", "02", "01"]);
   });
 
+  it("keeps one order for products of the same minute", async () => {
+    const ids = [3, 1, 2].map(() => notion.addRow({}, "2026-12-01T10:00:00.000Z").id);
+    expect((await store.list()).map(({ id }) => id)).toEqual(ids.sort());
+  });
+
   it("throws when Notion could not return every row", async () => {
     notion.addRow();
     const { query } = notion.api.dataSources;
