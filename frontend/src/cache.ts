@@ -59,7 +59,7 @@ export function createCache(): Cache {
   /** One thing on the server, read by one request or several. */
   function resource<T>(
     read: (fresh: boolean) => Promise<T>,
-    take: (answer: T, began: number) => T,
+    take: (answer: T, began: number, fresh: boolean) => T,
     freshReads: FreshReads = { upToDate: false, readAt: null },
   ) {
     let state: Shown<T> = NOTHING;
@@ -103,7 +103,7 @@ export function createCache(): Cache {
         // The server's memory can be older than what a fresh read has brought meanwhile.
         if (fresh || began > applied) {
           applied = Math.max(applied, began);
-          next = { ...next, data: take(answer, began), readAt: freshReads.readAt };
+          next = { ...next, data: take(answer, began, fresh), readAt: freshReads.readAt };
         }
       } catch (error) {
         if (!fresh) failed = { began, error: messageOf(error) };
@@ -136,11 +136,15 @@ export function createCache(): Cache {
 
   const products = resource<Product[]>(
     (fresh) => listProducts({ fresh }),
-    (listed, began) => {
+    (listed, began, fresh) => {
       const all = new Map(listed.map((product) => [product.id, product]));
       for (const [id, { at, product }] of single) {
-        if (at < began) single.delete(id);
-        else if (product) all.set(id, product);
+        if (at < began) {
+          // The server's memory knows this product as well, but not when it was read. The time has to
+          // stay known, to turn down an older read that is still on its way.
+          if (fresh) single.delete(id);
+          else single.set(id, { at, product: all.get(id) ?? null });
+        } else if (product) all.set(id, product);
         else all.delete(id);
       }
       return newestFirst([...all.values()]);
@@ -204,8 +208,10 @@ export function createCache(): Cache {
   };
 }
 
+/** As on the server. Several can be created in one minute, which is all Notion keeps, so the id decides
+ * then: any order, but always the same. */
 function newestFirst(products: Product[]): Product[] {
-  return products.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return products.sort((a, b) => b.created_at.localeCompare(a.created_at) || (a.id < b.id ? -1 : 1));
 }
 
 const CacheContext = createContext<Cache | null>(null);

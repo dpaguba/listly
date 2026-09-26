@@ -107,6 +107,37 @@ describe("the products", () => {
     expect(cache.products().data!.map(({ id }) => id)).toEqual(["p3", "p2", "p1"]);
   });
 
+  it("stay in one order when several were created in the same minute", async () => {
+    const twin = (id: string) => product(id, id, "2026-12-03T10:00:00.000Z");
+    api.listProducts.mockResolvedValue([twin("a"), twin("b"), twin("c")]);
+    const cache = createCache();
+    cache.reloadProducts();
+    await settle();
+    cache.put(twin("b"));
+    expect(cache.products().data!.map(({ id }) => id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("keep a save against an older read, also when the server's memory answered in between", async () => {
+    const cache = createCache();
+    const began = cache.begin();
+    cache.put(product("p1", "saved"));
+    api.listProducts.mockResolvedValueOnce([product("p1", "saved")]);
+    cache.reloadProducts();
+    await settle();
+    cache.put(product("p1", "old"), began);
+    expect(cache.product("p1")?.title).toBe("saved");
+    expect(cache.products().data![0]!.title).toBe("saved");
+  });
+
+  it("take over what the server's memory knows better than an earlier read", async () => {
+    const cache = createCache();
+    cache.put(product("p1", "earlier"));
+    api.listProducts.mockResolvedValueOnce([product("p1", "later")]);
+    cache.reloadProducts();
+    await settle();
+    expect(cache.product("p1")?.title).toBe("later");
+  });
+
   it("do not pass off a single product as the whole list", () => {
     const cache = createCache();
     cache.put(product("p1"));
