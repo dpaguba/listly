@@ -19,7 +19,12 @@ export function useOnReturn(callback: () => void): void {
       away = false;
       latest.current();
     };
-    const onVisibility = () => (document.visibilityState === "visible" ? onReturn() : onLeave());
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return onLeave();
+      onReturn();
+      // The page can be seen beside another window, where the person may still be changing things.
+      away = !document.hasFocus();
+    };
     window.addEventListener("blur", onLeave);
     window.addEventListener("focus", onReturn);
     document.addEventListener("visibilitychange", onVisibility);
