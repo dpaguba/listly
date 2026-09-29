@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { messageOf, readUser } from "../api";
-import { berlinDate, FIRST_DAY, saleDay } from "../dates";
+import { berlinDate, FIRST_DAY, parseDay, saleDay, writeDay } from "../dates";
 import { formatAmount, formatEuros, parsePrice } from "../money";
 import { SALE_PLATFORM_LABELS, type Product, type SaleInput, type SalePlatform } from "../types";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { DateField } from "./DateField";
 import { Dropdown } from "./Dropdown";
 import { TextField } from "./Field";
 import { Modal } from "./Modal";
@@ -35,7 +37,12 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
   const [price, setPrice] = useState(() =>
     recorded && recorded.price_cents !== null ? formatAmount(recorded.price_cents) : "",
   );
-  const [date, setDate] = useState(() => (editing ? (recordedDay ?? "") : today));
+  /** As it is typed. */
+  const [date, setDate] = useState(() => {
+    const day = editing ? recordedDay : today;
+    return day ? writeDay(day) : "";
+  });
+  const [dateError, setDateError] = useState<string | null>(null);
   const [platform, setPlatform] = useState<SalePlatform | "">(() => {
     if (editing) return recorded?.platform ?? "";
     const published = product.listings.filter(({ status }) => status === "published");
@@ -46,6 +53,8 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
   const dirty = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** The question whether to drop what was entered. */
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (editing) return;
@@ -66,19 +75,27 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
     };
   };
 
+  /** Why the typed date cannot be the day of a sale. An empty field is judged when saving. */
+  const checkDate = (): string | null => {
+    if (!date.trim()) return null;
+    const day = parseDay(date);
+    if (!day) return "There is no such day. Write it as DD.MM.YYYY, for example 05.03.2026.";
+    if (day < FIRST_DAY) return "The date of the sale cannot be before 2000. Check the year.";
+    if (day > today) return "The date of the sale cannot be in the future.";
+    return null;
+  };
+
   /** A string is why it cannot be saved. */
   const read = (): SaleInput | string => {
     const price_cents = parsePrice(price);
     if (!price.trim()) return "Enter the price you really got. 0 means given away.";
     if (price_cents === null) return "Write the price as 12 or 12,50, without a thousands separator.";
     // Only what was never recorded may stay empty.
-    if (!date && (!editing || recordedDay)) return "Enter the date of the sale.";
-    if (date && date < FIRST_DAY) return "The date of the sale cannot be before 2000. Check the year.";
-    if (date > today) return "The date of the sale cannot be in the future.";
+    if (!date.trim() && (!editing || recordedDay)) return "Enter the date of the sale.";
     if (!platform && (!editing || recorded?.platform)) return "Choose where it was sold.";
     const sold_by = seller.trim();
     if (!sold_by && (!editing || recorded?.sold_by)) return "Enter who sold it.";
-    const sale = { price_cents, date: date || null, platform: platform || null, sold_by: sold_by || null };
+    const sale = { price_cents, date: parseDay(date), platform: platform || null, sold_by: sold_by || null };
     if (!editing) return { edit: false, ...sale };
     // What was not touched is left out, because somebody may have corrected it meanwhile.
     return {
@@ -92,6 +109,9 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    const wrongDate = checkDate();
+    setDateError(wrongDate);
+    if (wrongDate) return setError(null);
     const sale = read();
     if (typeof sale === "string") {
       setError(sale);
@@ -110,52 +130,78 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
   const title = editing ? "Edit sale" : "Sold";
 
   const close = () => {
-    if (saving || (dirty.current && !window.confirm("The sale is not saved. Close it anyway?"))) return;
-    onCancel();
+    if (saving) return;
+    if (dirty.current) setLeaving(true);
+    else onCancel();
   };
 
   return (
-    <Modal label={title} className="sale-dialog" onClose={close}>
-      <form noValidate onSubmit={submit}>
-        <h2>{title}</h2>
-        <div className="sale-fields">
-          <TextField
-            label="Price you got (€)"
-            hint={asked === null ? undefined : `(asked ${formatEuros(asked)})`}
-            value={price}
-            onChange={enter(setPrice)}
-          />
-          <TextField label="Date" type="date" min={FIRST_DAY} max={today} value={date} onChange={enter(setDate)} />
-          <Dropdown
-            label="Platform"
-            value={platform}
-            options={PLATFORM_OPTIONS}
-            emptyLabel={editing && !recorded?.platform ? "Not recorded" : "Choose"}
-            onChange={enter((value: SalePlatform | null) => setPlatform(value ?? ""))}
-          />
-          <TextField
-            label="Sold by"
-            value={seller}
-            onChange={enter((value: string) => {
-              sellerTyped.current = true;
-              setSeller(value);
-            })}
-          />
-        </div>
-        {error && (
-          <div className="error" role="alert">
-            {error}
+    <>
+      <Modal label={title} className="sale-dialog" onClose={close}>
+        <form noValidate onSubmit={submit}>
+          <h2>{title}</h2>
+          <div className="sale-fields">
+            <TextField
+              label="Price you got (€)"
+              hint={asked === null ? undefined : `(asked ${formatEuros(asked)})`}
+              inputMode="decimal"
+              value={price}
+              onChange={enter(setPrice)}
+            />
+            <DateField
+              label="Date"
+              value={date}
+              onChange={enter((text: string) => {
+                setDate(text);
+                setDateError(null);
+              })}
+              onCommit={() => setDateError(checkDate())}
+              error={dateError}
+              min={FIRST_DAY}
+              max={today}
+              today={today}
+            />
+            <Dropdown
+              label="Platform"
+              value={platform}
+              options={PLATFORM_OPTIONS}
+              emptyLabel={editing && !recorded?.platform ? "Not recorded" : "Choose"}
+              onChange={enter((value: SalePlatform | null) => setPlatform(value ?? ""))}
+            />
+            <TextField
+              label="Sold by"
+              value={seller}
+              onChange={enter((value: string) => {
+                sellerTyped.current = true;
+                setSeller(value);
+              })}
+            />
           </div>
-        )}
-        <div className="actions">
-          <button type="button" onClick={onCancel} disabled={saving}>
-            Cancel
-          </button>
-          <button type="submit" className="primary" disabled={saving}>
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </form>
-    </Modal>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="actions">
+            <button type="button" onClick={onCancel} disabled={saving}>
+              Cancel
+            </button>
+            <button type="submit" className="primary" disabled={saving}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+      {leaving && (
+        <ConfirmDialog
+          title="Close without saving?"
+          message="The sale is not saved."
+          confirmLabel="Close it"
+          cancelLabel="Keep editing"
+          onConfirm={onCancel}
+          onCancel={() => setLeaving(false)}
+        />
+      )}
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 interface FieldBaseProps {
   label: string;
@@ -22,11 +22,9 @@ export function FieldError({ id, error }: { id: string; error: string | null | u
 }
 
 interface TextFieldProps extends FieldBaseProps {
-  type?: "text" | "number" | "date";
-  /** The earliest and latest day of a date field. */
-  min?: string;
-  max?: string;
-  value: string | number | null;
+  /** Which keys a phone offers. */
+  inputMode?: "text" | "decimal" | "numeric";
+  value: string;
   onChange: (value: string) => void;
   onCommit?: (value: string) => void;
   placeholder?: string;
@@ -36,9 +34,7 @@ export function TextField({
   label,
   hint,
   error,
-  type = "text",
-  min,
-  max,
+  inputMode,
   value,
   onChange,
   onCommit,
@@ -53,10 +49,8 @@ export function TextField({
       </label>
       <input
         id={id}
-        type={type}
-        min={min}
-        max={max}
-        value={value ?? ""}
+        inputMode={inputMode}
+        value={value}
         {...describedBy(id, error)}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
@@ -96,18 +90,35 @@ export function TextArea({
         {label}
         {hint && <span className="muted field-hint">{hint}</span>}
       </label>
-      <textarea
-        id={id}
-        rows={rows}
-        value={value}
-        {...describedBy(id, error)}
-        placeholder={placeholder}
-        className={className}
-        readOnly={readOnly}
-        onChange={(event) => onChange(event.target.value)}
-        onBlur={(event) => onCommit?.(event.target.value)}
-      />
+      {/* The text is there twice for browsers that cannot fit a text area to it. See the style sheet. */}
+      <div className={`grow ${className ?? ""}`} data-text={value}>
+        <textarea
+          id={id}
+          rows={rows}
+          value={value}
+          {...describedBy(id, error)}
+          placeholder={placeholder}
+          readOnly={readOnly}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={(event) => onCommit?.(event.target.value)}
+        />
+      </div>
       <FieldError id={id} error={error} />
     </div>
+  );
+}
+
+interface CheckboxProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  children: ReactNode;
+}
+
+export function Checkbox({ checked, onChange, children }: CheckboxProps) {
+  return (
+    <label className="checkbox">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      {children}
+    </label>
   );
 }

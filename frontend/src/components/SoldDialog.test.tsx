@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -60,8 +60,7 @@ describe("a new sale", () => {
 
   it("is prefilled with today in Berlin and the person at this computer", async () => {
     open();
-    expect(date()).toHaveValue("2027-01-01");
-    expect(date()).toHaveAttribute("max", "2027-01-01");
+    expect(date()).toHaveValue("01.01.2027");
     await vi.waitFor(() => expect(seller()).toHaveValue("Ben"));
     expect(onDirty).not.toHaveBeenCalledWith(true);
   });
@@ -127,11 +126,11 @@ describe("a new sale", () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ platform: "other", sold_by: "Mia" }));
   });
 
-  it.each(["0025-03-05", "1999-12-31"])("refuses the day %s, before 2000", async (day) => {
+  it.each(["05.03.0025", "31.12.1999"])("refuses the day %s, before 2000", async (day) => {
     open(product({}, ["pending", "published"]));
-    expect(date()).toHaveAttribute("min", "2000-01-01");
     await userEvent.type(price(), "5");
-    fireEvent.change(date(), { target: { value: day } });
+    await userEvent.clear(date());
+    await userEvent.type(date(), day);
     await save();
     expect(screen.getByRole("alert")).toHaveTextContent("cannot be before 2000. Check the year.");
     expect(onSave).not.toHaveBeenCalled();
@@ -141,10 +140,37 @@ describe("a new sale", () => {
     open(product({}, ["pending", "published"]));
     await userEvent.type(price(), "5");
     await userEvent.clear(date());
-    await userEvent.type(date(), "2027-01-02");
+    await userEvent.type(date(), "02.01.2027");
     await save();
     expect(screen.getByRole("alert")).toHaveTextContent(/future/i);
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("says beside the field that a day does not exist, and saves nothing", async () => {
+    open(product({}, ["pending", "published"]));
+    await userEvent.type(price(), "5");
+    await userEvent.clear(date());
+    await userEvent.type(date(), "31.02.2026");
+    await userEvent.tab();
+    expect(date()).toHaveAccessibleDescription(/no such day/i);
+    expect(date()).toBeInvalid();
+    await save();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(date()).toHaveValue("31.02.2026");
+    await userEvent.clear(date());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("sends the typed day as it is in the calendar", async () => {
+    open(product({}, ["pending", "published"]));
+    await vi.waitFor(() => expect(seller()).toHaveValue("Ben"));
+    await userEvent.type(price(), "5");
+    await userEvent.clear(date());
+    await userEvent.type(date(), "5.3.2026");
+    await userEvent.tab();
+    expect(date()).toHaveValue("05.03.2026");
+    await save();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ date: "2026-03-05" }));
   });
 
   it("shows why the server refused and keeps the input", async () => {
@@ -158,6 +184,102 @@ describe("a new sale", () => {
   });
 });
 
+describe("the calendar", () => {
+  const opener = () => screen.getByRole("button", { name: /^Choose a day/ });
+  const calendar = () => screen.getByRole("dialog", { name: "Choose a day" });
+  const day = (name: string) => within(calendar()).getByRole("button", { name });
+  const press = (keys: string) => userEvent.keyboard(keys);
+  const openCalendar = async (text?: string) => {
+    open(product({}, ["pending", "published"]));
+    if (text) {
+      await userEvent.clear(date());
+      await userEvent.type(date(), text);
+    }
+    await userEvent.click(opener());
+  };
+
+  it("starts at the day in the field, with Monday first", async () => {
+    await openCalendar("05.03.2026");
+    expect(within(calendar()).getByText("March 2026")).toBeInTheDocument();
+    expect(day("5 March 2026")).toHaveFocus();
+    expect(day("5 March 2026").parentElement).toHaveAttribute("aria-selected", "true");
+    expect(within(calendar()).getAllByRole("columnheader")[0]).toHaveTextContent("Mo");
+    // 1 March 2026 is a Sunday.
+    expect(day("1 March 2026").closest("tr")!.children[6]).toContainElement(day("1 March 2026"));
+  });
+
+  it.each([
+    ["{ArrowLeft}", "4 March 2026"],
+    ["{ArrowRight}", "6 March 2026"],
+    ["{ArrowUp}{ArrowUp}", "19 February 2026"],
+    ["{ArrowDown}", "12 March 2026"],
+    ["{Home}", "2 March 2026"],
+    ["{End}", "8 March 2026"],
+    ["{PageUp}", "5 February 2026"],
+    ["{PageDown}", "5 April 2026"],
+    ["{Shift>}{PageUp}{/Shift}", "5 March 2025"],
+  ])("moves by %s to %s", async (keys, name) => {
+    await openCalendar("05.03.2026");
+    await press(keys);
+    expect(day(name)).toHaveFocus();
+  });
+
+  it("takes the day with Enter, and gives the focus back", async () => {
+    await openCalendar("05.03.2026");
+    await press("{ArrowRight}{Enter}");
+    expect(date()).toHaveValue("06.03.2026");
+    expect(screen.queryByRole("dialog", { name: "Choose a day" })).not.toBeInTheDocument();
+    expect(opener()).toHaveFocus();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("closes alone with Escape, and leaves the sale open", async () => {
+    await openCalendar("05.03.2026");
+    await press("{ArrowRight}{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Choose a day" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Sold" })).toBeInTheDocument();
+    expect(date()).toHaveValue("05.03.2026");
+    expect(opener()).toHaveFocus();
+  });
+
+  it("offers no day in the future and none before 2000", async () => {
+    await openCalendar();
+    expect(day("1 January 2027")).toHaveFocus();
+    expect(day("2 January 2027")).toBeDisabled();
+    expect(day("Next month")).toHaveAttribute("aria-disabled", "true");
+    await press("{ArrowRight}{PageDown}");
+    expect(day("1 January 2027")).toHaveFocus();
+    await press("{Escape}");
+    await userEvent.clear(date());
+    await userEvent.type(date(), "03.01.2000");
+    await userEvent.click(opener());
+    await press("{PageUp}");
+    expect(day("1 January 2000")).toHaveFocus();
+    expect(day("Previous month")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("turns the months with the mouse, and has a button for today", async () => {
+    await openCalendar("05.03.2026");
+    await userEvent.click(day("Previous month"));
+    expect(within(calendar()).getByText("February 2026")).toBeInTheDocument();
+    expect(day("Previous month")).toHaveFocus();
+    await userEvent.click(day("Today"));
+    expect(date()).toHaveValue("01.01.2027");
+  });
+
+  it("keeps the Tab key inside", async () => {
+    await openCalendar("05.03.2026");
+    const stops = ["Today", "Previous month", "Next month", "5 March 2026"];
+    for (const name of stops) {
+      await userEvent.tab();
+      expect(day(name)).toHaveFocus();
+    }
+    await userEvent.tab({ shift: true });
+    expect(day("Next month")).toHaveFocus();
+  });
+});
+
 describe("a saved sale", () => {
   const sold = (sale: Product["sale"]) => product({ status: "sold", sale }, ["pending", "published"]);
 
@@ -165,7 +287,7 @@ describe("a saved sale", () => {
     open(sold({ price_cents: 900, sold_at: "2025-12-31T22:30:00.000Z", platform: "other", sold_by: "Mia" }));
     expect(screen.getByRole("dialog", { name: "Edit sale" })).toBeInTheDocument();
     expect(price()).toHaveValue("9,00");
-    expect(date()).toHaveValue("2025-12-31");
+    expect(date()).toHaveValue("31.12.2025");
     expect(platform()).toHaveTextContent("Other");
     expect(seller()).toHaveValue("Mia");
   });
