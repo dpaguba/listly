@@ -13,3 +13,12 @@ HTMLDialogElement.prototype.close = function () {
 
 // All tests of a file share one window, so its address has to be put back.
 beforeEach(() => history.replaceState(null, "", "/"));
+
+// It hides popovers, but cannot show them.
+HTMLElement.prototype.showPopover = function () {
+  this.style.display = "block";
+};
+HTMLElement.prototype.hidePopover = function () {
+  this.style.display = "";
+};
+Element.prototype.scrollIntoView = () => {};

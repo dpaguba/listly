@@ -1,20 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { describedBy, FieldError } from "./Field";
+import { Popup } from "./Popup";
 
-/** Height the list is allowed to take before it starts scrolling. */
-export const LIST_MAX_HEIGHT = 340;
-const GAP = 12;
-
-/**
- * Opens upward when the list would otherwise be cut off by the bottom of
- * the window and there is more room above than below.
- */
-export function shouldDropUp(spaceBelow: number, spaceAbove: number): boolean {
-  const needed = LIST_MAX_HEIGHT + GAP;
-  if (spaceBelow >= needed) return false;
-  return spaceAbove > spaceBelow;
-}
+/** How far PageUp and PageDown go. */
+const PAGE = 10;
 
 interface DropdownProps<T extends string> {
   label: string;
@@ -23,14 +13,13 @@ interface DropdownProps<T extends string> {
   value: T | "";
   options: { value: T; label: string }[];
   onChange: (value: T | null) => void;
+  /** The entry for no value. */
   emptyLabel?: string;
+  /** For a toolbar: something is always chosen, and the label is only read out. */
+  compact?: boolean;
 }
 
-/**
- * A listbox the app draws itself. A native `select` is drawn by the platform,
- * so its height and inner spacing never match the text fields beside it, and
- * neither does its popup.
- */
+/** A list to choose one value from. It works like a native `select`, which the platform would draw. */
 export function Dropdown<T extends string>({
   label,
   hint,
@@ -39,45 +28,32 @@ export function Dropdown<T extends string>({
   options,
   onChange,
   emptyLabel = "Not set",
+  compact = false,
 }: DropdownProps<T>) {
   const labelId = useId();
   const listId = useId();
   const optionId = (index: number) => `${listId}-${index}`;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [dropUp, setDropUp] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
 
-  const entries: { value: T | null; label: string }[] = [
-    { value: null, label: emptyLabel },
-    ...options,
-  ];
-  const selectedIndex = entries.findIndex((entry) => (entry.value ?? "") === value);
-  const shown = entries[selectedIndex === -1 ? 0 : selectedIndex]!.label;
+  const entries: { value: T | null; label: string }[] = compact
+    ? options
+    : [{ value: null, label: emptyLabel }, ...options];
+  const selected = Math.max(
+    entries.findIndex((entry) => (entry.value ?? "") === value),
+    0,
+  );
+  const last = entries.length - 1;
 
   useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open]);
+    if (open) list.current?.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [open, active]);
 
-  const show = () => {
-    const box = trigger.current?.getBoundingClientRect();
-    if (box) {
-      setDropUp(shouldDropUp(window.innerHeight - box.bottom, box.top));
-    }
-    setActive(selectedIndex === -1 ? 0 : selectedIndex);
+  const show = (index: number) => {
+    setActive(index);
     setOpen(true);
-  };
-
-  const choose = (index: number) => {
-    setOpen(false);
-    trigger.current?.focus();
-    onChange(entries[index]!.value);
   };
 
   const dismiss = () => {
@@ -85,104 +61,89 @@ export function Dropdown<T extends string>({
     trigger.current?.focus();
   };
 
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (!open) {
-      if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown") {
-        event.preventDefault();
-        show();
-      }
+  const choose = (index: number) => {
+    dismiss();
+    onChange(entries[index]!.value);
+  };
+
+  /** The next entry that begins with this letter, from the top again after the last one. */
+  const startingWith = (letter: string, from: number): number | null => {
+    for (let step = 1; step <= entries.length; step += 1) {
+      const index = (from + step) % entries.length;
+      if (entries[index]!.label.toLowerCase().startsWith(letter.toLowerCase())) return index;
+    }
+    return null;
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "Tab") {
+      setOpen(false);
       return;
     }
-
-    switch (event.key) {
-      case "Escape":
-        event.preventDefault();
-        dismiss();
-        break;
-      case "Enter":
-      case " ":
-        event.preventDefault();
-        choose(active);
-        break;
-      case "ArrowDown":
-        event.preventDefault();
-        setActive((index) => Math.min(index + 1, entries.length - 1));
-        break;
-      case "ArrowUp":
-        event.preventDefault();
-        setActive((index) => Math.max(index - 1, 0));
-        break;
-      case "Home":
-        event.preventDefault();
-        setActive(0);
-        break;
-      case "End":
-        event.preventDefault();
-        setActive(entries.length - 1);
-        break;
-      case "Tab":
-        setOpen(false);
-        break;
-      default:
-        break;
-    }
+    const from = open ? active : selected;
+    const targets: Record<string, number> = {
+      ArrowDown: open ? Math.min(active + 1, last) : selected,
+      ArrowUp: open ? Math.max(active - 1, 0) : selected,
+      PageDown: Math.min(from + PAGE, last),
+      PageUp: Math.max(from - PAGE, 0),
+      Home: 0,
+      End: last,
+    };
+    const presses = event.key === "Enter" || event.key === " ";
+    const target = event.key.length === 1 && !presses ? startingWith(event.key, from) : targets[event.key];
+    if (presses) {
+      if (open) choose(active);
+      else show(selected);
+    } else if (event.key === "Escape" && open) dismiss();
+    else if (target !== undefined && target !== null) show(target);
+    else return;
+    // Whoever is around, a dialog for example, sees by this that the key was used.
+    event.preventDefault();
   };
 
   return (
-    <div className="field">
-      <span className="field-label" id={labelId}>
+    <div className={compact ? "dropdown compact" : "dropdown field"}>
+      <span className={compact ? "visually-hidden" : "field-label"} id={labelId}>
         {label}
         {hint && <span className="muted field-hint">{hint}</span>}
       </span>
-      <div className="dropdown" ref={root}>
-        <button
-          type="button"
-          ref={trigger}
-          className="dropdown-trigger"
-          role="combobox"
-          aria-labelledby={labelId}
-          aria-expanded={open}
-          {...describedBy(listId, error)}
-          aria-haspopup="listbox"
-          aria-controls={open ? listId : undefined}
-          aria-activedescendant={open ? optionId(active) : undefined}
-          onClick={() => (open ? dismiss() : show())}
-          onKeyDown={onKeyDown}
-        >
-          <span className={value === "" ? "muted" : undefined}>{shown}</span>
-          <span className="dropdown-arrow" aria-hidden="true" />
-        </button>
+      <button
+        type="button"
+        ref={trigger}
+        className="dropdown-trigger"
+        role="combobox"
+        aria-labelledby={labelId}
+        aria-expanded={open}
+        {...describedBy(listId, error)}
+        aria-haspopup="listbox"
+        aria-controls={listId}
+        aria-activedescendant={open ? optionId(active) : undefined}
+        onClick={() => (open ? dismiss() : show(selected))}
+        onKeyDown={onKeyDown}
+      >
+        <span className={!compact && value === "" ? "muted" : undefined}>{entries[selected]!.label}</span>
+        <span className="dropdown-arrow" aria-hidden="true" />
+      </button>
 
-        {open && (
-          <ul
-            id={listId}
-            className={`dropdown-list${dropUp ? " above" : ""}`}
-            style={{ maxHeight: LIST_MAX_HEIGHT }}
-            role="listbox"
-            aria-labelledby={labelId}
-          >
-            {entries.map((entry, index) => (
-              <li
-                key={entry.value ?? "__empty"}
-                id={optionId(index)}
-                role="option"
-                aria-selected={(entry.value ?? "") === value}
-                className={[
-                  index === active ? "active" : "",
-                  (entry.value ?? "") === value ? "chosen" : "",
-                  entry.value === null ? "muted" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                onPointerEnter={() => setActive(index)}
-                onClick={() => choose(index)}
-              >
-                {entry.label}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <Popup open={open} anchor={trigger} wide className="dropdown-list" onOutside={() => setOpen(false)}>
+        <ul ref={list} id={listId} role="listbox" aria-labelledby={labelId}>
+          {entries.map((entry, index) => (
+            <li
+              key={entry.value ?? "__empty"}
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === selected}
+              className={`${index === active ? "active" : ""} ${entry.value === null ? "muted" : ""}`}
+              // Not entering, which also happens when the list scrolls below a resting pointer.
+              onPointerMove={() => setActive(index)}
+              onClick={() => choose(index)}
+            >
+              {entry.label}
+            </li>
+          ))}
+        </ul>
+      </Popup>
       <FieldError id={listId} error={error} />
     </div>
   );

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { Dropdown, LIST_MAX_HEIGHT, shouldDropUp } from "./Dropdown";
+import { Dropdown } from "./Dropdown";
 
 type Condition = "neu" | "sehr_gut" | "defekt";
 
@@ -159,6 +159,56 @@ describe("the keyboard", () => {
   });
 });
 
+describe("the keyboard like in a native select", () => {
+  const SORTS = ["Newest first", "Oldest first", "Lowest price", "Highest price"].map((label) => ({ value: label, label }));
+  const compact = () => {
+    const onChange = vi.fn();
+    render(<Dropdown compact label="Sort" value="Oldest first" options={SORTS} onChange={onChange} />);
+    screen.getByRole("combobox", { name: "Sort" }).focus();
+    return onChange;
+  };
+  const active = () =>
+    document.getElementById(screen.getByRole("combobox").getAttribute("aria-activedescendant") ?? "")?.textContent;
+
+  it("jumps to the option that begins with a letter, also from the closed list, and on to the next one", async () => {
+    const onChange = compact();
+    await userEvent.keyboard("n");
+    expect(active()).toBe("Newest first");
+    await userEvent.keyboard("H");
+    expect(active()).toBe("Highest price");
+    await userEvent.keyboard("x");
+    expect(active()).toBe("Highest price");
+    await userEvent.keyboard("{Enter}");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("Highest price");
+  });
+
+  it("goes round between options with the same letter", async () => {
+    setup();
+    screen.getByRole("combobox").focus();
+    await userEvent.keyboard("n");
+    expect(active()).toBe("Neu");
+    await userEvent.keyboard("n");
+    expect(active()).toBe("Not set");
+  });
+
+  it("pages to the ends, and has no entry for nothing when it is compact", async () => {
+    compact();
+    await userEvent.keyboard("{ArrowDown}{PageDown}");
+    expect(active()).toBe("Highest price");
+    await userEvent.keyboard("{PageUp}");
+    expect(active()).toBe("Newest first");
+    expect(screen.getAllByRole("option")).toHaveLength(4);
+  });
+
+  it("scrolls to the active option", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    compact();
+    await userEvent.keyboard("{ArrowDown}{End}");
+    expect(scroll.mock.contexts.at(-1)).toHaveTextContent("Highest price");
+    scroll.mockRestore();
+  });
+});
+
 describe("clicking elsewhere", () => {
   it("closes the list without choosing", async () => {
     const user = userEvent.setup();
@@ -169,23 +219,5 @@ describe("clicking elsewhere", () => {
 
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
-  });
-});
-
-describe("where the list opens", () => {
-  it("opens downward when there is room below", () => {
-    expect(shouldDropUp(400, 500)).toBe(false);
-  });
-
-  it("opens upward when it would be cut off and there is more room above", () => {
-    expect(shouldDropUp(90, 600)).toBe(true);
-  });
-
-  it("stays downward when neither side has room but below has more", () => {
-    expect(shouldDropUp(200, 100)).toBe(false);
-  });
-
-  it("takes the exact fit downward rather than flipping", () => {
-    expect(shouldDropUp(LIST_MAX_HEIGHT + 12, 900)).toBe(false);
   });
 });
