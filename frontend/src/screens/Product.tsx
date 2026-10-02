@@ -151,6 +151,7 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
   const [readAt, setReadAt] = useState(() => (remembered ? null : Date.now()));
   /** Why the product may not be shown as it is in Notion. Stays until it was read or saved. */
   const [outdated, setOutdated] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
 
   useTitle(product.title || "Untitled");
 
@@ -227,11 +228,9 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
         setProduct(fresh);
         cache.put(fresh, began);
         setReadAt(time);
-        setOutdated(null);
-      } else {
-        cache.drop(id);
-        setOutdated("This product was deleted.");
-      }
+      } else cache.drop(id);
+      setDeleted(!fresh);
+      setOutdated(null);
     } catch (error) {
       if (started === version.current) setOutdated(`This product may be out of date. ${messageOf(error)}`);
     } finally {
@@ -441,10 +440,17 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
       <div className="product-head">
         <div className="product-bar">
           <BackButton onClick={onBack} />
-          <Freshness refreshing={reading > 0} error={outdated} readAt={readAt} onRefresh={readAgain} />
+          {!deleted && (
+            <Freshness refreshing={reading > 0} error={outdated} readAt={readAt} onRefresh={readAgain} />
+          )}
         </div>
         <h1 tabIndex={-1}>{product.title || "Untitled"}</h1>
-        {outdated && (
+        {deleted && (
+          <div className="banner error" role="alert">
+            <span>This product was deleted. What you see is how it was before.</span>
+          </div>
+        )}
+        {outdated && !deleted && (
           <div className="banner error" role="alert">
             <span>{outdated}</span>
             <button onClick={readAgain}>Try again</button>
@@ -589,7 +595,7 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
           <h2 id="fields-heading">Product fields</h2>
           <TextField {...field("title")} />
           <div className="field-grid">
-            <TextField {...field("price")} />
+            <TextField {...field("price")} inputMode="decimal" />
             <Dropdown
               label={FIELDS.condition.label}
               value={field("condition").value as Condition | ""}
