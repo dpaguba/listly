@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
-import { toastRegion } from "../toasts";
+import { bringToasts } from "../toasts";
 
 interface ModalProps {
   label: string;
@@ -23,11 +23,9 @@ export function Modal({ label, role = "dialog", className = "", onClose, onKeyDo
     const around = document.activeElement?.closest<HTMLElement>("section[tabindex], main");
     element.showModal();
     element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    const toasts = toastRegion();
-    const home = toasts.parentElement!;
-    element.append(toasts);
+    const takeToastsBack = bringToasts(element);
     return () => {
-      home.append(toasts);
+      takeToastsBack();
       element.close();
       // The button that opened it may be gone or disabled by now.
       if (document.activeElement === document.body) around?.focus({ preventScroll: true });
