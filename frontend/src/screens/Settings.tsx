@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { finishSignIn, loadAccountAds, messageOf, openSignIn, readSettings, refreshCategories, writeSettings } from "../api";
 import { Banner, type BannerMessage } from "../components/Banner";
-import { TextField } from "../components/Field";
+import { Checkbox, TextField } from "../components/Field";
 import { FormSkeleton } from "../components/Skeleton";
 import { useTitle } from "../hooks";
 import { pendingSaves, setUnsaved, track } from "../pending";
@@ -174,22 +174,15 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
 
       <section className="panel" aria-labelledby="publishing">
         <h2 id="publishing">Publishing</h2>
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={settings.stop_before_submit}
-            onChange={(event) => save({ ...settings, stop_before_submit: event.target.checked })}
-          />
+        <Checkbox
+          checked={settings.stop_before_submit}
+          onChange={(checked) => save({ ...settings, stop_before_submit: checked })}
+        >
           Stop before submitting, so that I check the form and press the last button myself
-        </label>
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={settings.direct_buy}
-            onChange={(event) => save({ ...settings, direct_buy: event.target.checked })}
-          />
+        </Checkbox>
+        <Checkbox checked={settings.direct_buy} onChange={(checked) => save({ ...settings, direct_buy: checked })}>
           Offer Direkt kaufen
-        </label>
+        </Checkbox>
       </section>
 
       <section className="panel" aria-labelledby="sessions">

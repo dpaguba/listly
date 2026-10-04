@@ -185,20 +185,25 @@ describe("the product list", () => {
     render(<List onOpen={vi.fn()} />);
     await screen.findByText("Air Jordan");
     expect(shown()).toEqual(["Air Jordan"]);
-    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveValue("dearest");
+    expect(screen.getByRole("combobox", { name: "Sort" })).toHaveTextContent("Highest price");
   });
 
   it("searches the titles and brands, and sorts", async () => {
     api.listProducts.mockResolvedValue([LAMP, SHOE]);
     render(<List onOpen={vi.fn()} />);
     await screen.findByText("Lampe");
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Sort" }), "Highest price");
+    await userEvent.click(screen.getByRole("combobox", { name: "Sort" }));
+    await userEvent.click(screen.getByRole("option", { name: "Highest price" }));
     expect(shown()).toEqual(["Air Jordan", "Lampe"]);
     await userEvent.type(screen.getByRole("searchbox"), "nike");
     expect(shown()).toEqual(["Air Jordan"]);
     expect(filter(/^Sold/)).toHaveTextContent("0");
     await userEvent.type(screen.getByRole("searchbox"), "x");
     expect(screen.getByText('No match for "nikex"')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear the search" }));
+    expect(shown()).toEqual(["Air Jordan", "Lampe"]);
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Clear the search" })).not.toBeInTheDocument();
   });
 
   it("asks Notion again when the person comes back to the window", async () => {
@@ -580,11 +585,15 @@ describe("the product screen", () => {
     api.readProduct.mockResolvedValueOnce(null);
     changeElsewhere("p1");
     expect(await screen.findByRole("alert")).toHaveTextContent(/deleted/i);
+    // There is nothing newer to read, so nothing is in doubt.
+    expect(screen.queryByText("May be out of date")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
   });
 });
 
 describe("how old the product is", () => {
-  const age = () => document.querySelector(".freshness")!.textContent;
+  const age = () => document.querySelector(".freshness > span")!.textContent;
   const openRemembered = () =>
     render(<ProductScreen product={product()} remembered onBack={vi.fn()} onGone={vi.fn()} />);
 
@@ -598,6 +607,22 @@ describe("how old the product is", () => {
     stored = product({ brand: "Nike" });
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(screen.getByLabelText("Brand")).toHaveValue("Nike"));
+  });
+
+  it("is read out after the button was pressed, and not after an update behind the scenes", async () => {
+    openRemembered();
+    const result = () => document.querySelector(".freshness [aria-live]")!.textContent;
+    await waitFor(() => expect(age()).toMatch(/^Read at/));
+    expect(result()).toBe("");
+    const refresh = () => userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await refresh();
+    await waitFor(() => expect(result()).toBe("Up to date."));
+    api.readProduct.mockRejectedValueOnce(new Error("Could not reach Notion."));
+    await refresh();
+    await waitFor(() => expect(result()).toBe("Could not refresh."));
+    changeElsewhere("p1");
+    await waitFor(() => expect(age()).toMatch(/^Read at/));
+    expect(result()).toBe("");
   });
 
   it("stays in doubt until a read succeeds", async () => {
@@ -1021,16 +1046,19 @@ describe("selling", () => {
   });
 
   it("does not lose an entered sale to the Escape key", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     openProduct();
     await userEvent.click(screen.getByRole("button", { name: "Sold" }));
     await userEvent.type(screen.getByLabelText(/^Price you got/), "5");
     await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("The sale is not saved.");
+    await userEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByLabelText(/^Price you got/)).toHaveValue("5");
+    await userEvent.click(screen.getByLabelText(/^Price you got/));
     await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Close it" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(confirm).toHaveBeenCalledTimes(2);
-    confirm.mockRestore();
+    expect(hasUnsaved()).toBe(false);
   });
 
   it("warns before an entered sale is left, and not after cancelling", async () => {

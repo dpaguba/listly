@@ -5,6 +5,7 @@ import { useCache } from "../cache";
 import { Banner, type BannerMessage } from "../components/Banner";
 import { TextArea } from "../components/Field";
 import { Icon } from "../components/Icon";
+import { Tooltip } from "../components/Tooltip";
 import { useTitle } from "../hooks";
 import { setUnsaved, track } from "../pending";
 
@@ -199,15 +200,11 @@ function Preview({ photo, disabled, onRemove }: PreviewProps) {
       ) : (
         url && <img src={url} alt={photo.name} onError={() => setFailed(true)} />
       )}
-      <button
-        className="icon-button photo-remove"
-        aria-label={`Remove ${photo.name}`}
-        title="Remove"
-        disabled={disabled}
-        onClick={onRemove}
-      >
-        <Icon name="close" />
-      </button>
+      <Tooltip text="Remove" className="photo-remove">
+        <button className="icon-button" aria-label={`Remove ${photo.name}`} disabled={disabled} onClick={onRemove}>
+          <Icon name="close" />
+        </button>
+      </Tooltip>
     </div>
   );
 }

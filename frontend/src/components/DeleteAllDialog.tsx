@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { deleteAccountAds, dismissDeletion, messageOf, stopDeletion } from "../api";
 import type { AccountAd, DeletionState } from "../types";
 import { TextField } from "./Field";
+import { ProgressBar } from "./ProgressBar";
 
 type Phase<Name extends DeletionState["phase"]> = Extract<DeletionState, { phase: Name }>;
 
@@ -120,7 +121,12 @@ function Confirmation({
       </p>
       <AdList ads={deletable} />
       <Undeletable ads={others} />
-      <TextField label={`To delete all ${deletable.length}, type their number`} value={typed} onChange={setTyped} />
+      <TextField
+        label={`To delete all ${deletable.length}, type their number`}
+        inputMode="numeric"
+        value={typed}
+        onChange={setTyped}
+      />
       {typed.trim() && !right && <p className="muted">That is not the number of ads in the list.</p>}
       <div className="actions">
         <button className="danger solid" onClick={start} disabled={!right || starting}>
@@ -159,7 +165,7 @@ function Progress({ state: { total, deleted, stopping }, onStop }: { state: Phas
           {deleted} of {total} deleted
         </strong>
       </p>
-      <progress max={total} value={deleted} aria-label="Deleted ads" />
+      <ProgressBar label="Deleted ads" value={deleted} max={total} />
       <p className="muted">
         Leave the browser window alone. Closing it stops the deletion too, but then the current ad has to be checked by
         hand.

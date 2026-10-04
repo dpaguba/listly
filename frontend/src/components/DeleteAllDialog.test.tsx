@@ -131,7 +131,7 @@ describe("during and after the deletion", () => {
     const running = { phase: "running", total: 12, deleted: 3, stopping: false } as const;
     const { rerender } = render(<DeleteAllDialog state={running} />);
     expect(screen.getByRole("status")).toHaveTextContent("3 of 12 deleted");
-    expect(screen.getByRole("progressbar")).toHaveAttribute("value", "3");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "3");
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(api.stopDeletion).toHaveBeenCalledOnce();
     rerender(<DeleteAllDialog state={{ ...running, stopping: true }} />);

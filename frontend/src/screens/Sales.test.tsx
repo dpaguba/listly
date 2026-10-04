@@ -135,7 +135,7 @@ describe("the sales screen", () => {
   it("keeps saying that the numbers may be old when only the server's memory answers after a failure", async () => {
     open();
     await screen.findByText("19,50 €");
-    const age = () => document.querySelector(".freshness")!.textContent;
+    const age = () => document.querySelector(".freshness > span")!.textContent;
     await vi.waitFor(() => expect(age()).toMatch(/^Read at/));
     api.readSales.mockRejectedValueOnce(new Error("Could not reach Notion."));
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));

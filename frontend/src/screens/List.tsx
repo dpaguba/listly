@@ -3,10 +3,12 @@ import { flushSync } from "react-dom";
 
 import { photoUrl, watchProducts } from "../api";
 import { useCache, useProducts } from "../cache";
+import { Dropdown } from "../components/Dropdown";
 import { Freshness } from "../components/Freshness";
 import { Icon } from "../components/Icon";
 import { Link } from "../components/Link";
 import { PriceTag } from "../components/PriceTag";
+import { SearchField } from "../components/SearchField";
 import { GridSkeleton } from "../components/Skeleton";
 import { ListingStatusPill, ProductStatusPill } from "../components/StatusPill";
 import { useOnReturn, useScrollWhenReady, useTitle } from "../hooks";
@@ -17,6 +19,8 @@ import { STATUS_FILTERS, STATUS_LABELS, type Product } from "../types";
 
 /** Photos that are on the screen at once. The others are loaded when they come near. */
 const EAGER_PHOTOS = 8;
+
+const SORT_OPTIONS = (Object.keys(SORTS) as Sort[]).map((value) => ({ value, label: SORTS[value] }));
 
 interface ListProps {
   onOpen: (id: string) => void;
@@ -89,28 +93,19 @@ export function List({ onOpen }: ListProps) {
               );
             })}
           </div>
-          <div className="search">
-            <Icon name="search" />
-            <input
-              type="search"
-              aria-label="Search by title or brand"
-              placeholder="Title or brand"
-              value={query.text}
-              onChange={(event) => change({ text: event.target.value }, true)}
-            />
-          </div>
-          <select
-            className="sort"
-            aria-label="Sort"
+          <SearchField
+            label="Search by title or brand"
+            placeholder="Title or brand"
+            value={query.text}
+            onChange={(text) => change({ text }, true)}
+          />
+          <Dropdown
+            compact
+            label="Sort"
             value={query.sort}
-            onChange={(event) => change({ sort: event.target.value as Sort }, true)}
-          >
-            {Object.entries(SORTS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+            options={SORT_OPTIONS}
+            onChange={(sort) => sort && change({ sort }, true)}
+          />
         </div>
       )}
 

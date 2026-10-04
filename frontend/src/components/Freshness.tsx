@@ -1,5 +1,8 @@
+import { useEffect, useRef, useState } from "react";
+
 import { berlinDate, formatDay } from "../dates";
 import { Icon } from "./Icon";
+import { Tooltip } from "./Tooltip";
 
 interface FreshnessProps {
   refreshing: boolean;
@@ -14,19 +17,39 @@ const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digi
 
 /** How old the screen is, quietly, with a way to bring it up to date. */
 export function Freshness({ refreshing, error, readAt, onRefresh }: FreshnessProps) {
+  const asked = useRef(false);
+  const [result, setResult] = useState("");
+
+  // Only what the person asked for is read out, not every update behind the scenes.
+  useEffect(() => {
+    if (refreshing) setResult("");
+    else if (asked.current) {
+      asked.current = false;
+      setResult(error ? "Could not refresh." : "Up to date.");
+    }
+  }, [refreshing]);
+
   return (
     <div className="freshness">
       <span>{refreshing ? "Updating" : error ? "May be out of date" : readAt !== null && `Read ${when(readAt)}`}</span>
-      <button
-        className="icon-button"
-        aria-label="Refresh"
-        title="Refresh"
-        // Not `disabled`, which would take the focus away.
-        aria-disabled={refreshing}
-        onClick={() => !refreshing && onRefresh()}
-      >
-        <Icon name="refresh" />
-      </button>
+      <span className="visually-hidden" aria-live="polite">
+        {result}
+      </span>
+      <Tooltip text="Refresh">
+        <button
+          className="icon-button"
+          aria-label="Refresh"
+          // Not `disabled`, which would take the focus away.
+          aria-disabled={refreshing}
+          onClick={() => {
+            if (refreshing) return;
+            asked.current = true;
+            onRefresh();
+          }}
+        >
+          <Icon name="refresh" />
+        </button>
+      </Tooltip>
     </div>
   );
 }
