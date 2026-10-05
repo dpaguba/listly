@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DeletionState } from "./types";
 
@@ -79,6 +79,10 @@ describe("a running deletion", () => {
   });
 });
 
+const question = () => screen.queryByRole("alertdialog", { name: "Leave this page?" });
+const asked = () => waitFor(() => expect(question()).toBeInTheDocument());
+const answer = (name: "Stay" | "Leave") => userEvent.click(screen.getByRole("button", { name }));
+
 describe("leaving a screen", () => {
   const openGuide = () => userEvent.click(screen.getByRole("link", { name: "How it works" }));
   const guide = () => screen.queryByRole("heading", { name: "How it works" });
@@ -94,20 +98,40 @@ describe("leaving a screen", () => {
   });
 
   it("asks before dropping a text that is not saved", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(<App />);
     setUnsaved(true);
     await openGuide();
+    expect(question()).toHaveTextContent("Something on this page is not saved. Leave anyway?");
+    expect(screen.getByRole("button", { name: "Stay" })).toHaveFocus();
+    await answer("Stay");
+    expect(question()).not.toBeInTheDocument();
     expect(guide()).not.toBeInTheDocument();
     await openGuide();
-    expect(guide()).toBeInTheDocument();
-    expect(confirm).toHaveBeenCalledTimes(2);
-    confirm.mockRestore();
+    await answer("Leave");
+    await waitFor(() => expect(guide()).toBeInTheDocument());
+    expect(question()).not.toBeInTheDocument();
+  });
+
+  it("takes Escape as a no", async () => {
+    render(<App />);
+    setUnsaved(true);
+    await openGuide();
+    await userEvent.keyboard("{Escape}");
+    expect(question()).not.toBeInTheDocument();
+    expect(guide()).not.toBeInTheDocument();
+    expect(location.pathname).toBe("/");
   });
 });
 
 describe("the browser's Back button", () => {
   const press = () => act(async () => history.back());
+  /** Resolves once the address is that of the open screen again. */
+  const pressAgain = async () => {
+    const moved = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
+    await press();
+    await act(() => moved);
+    await waitFor(() => expect(location.pathname).toBe("/products/p1"));
+  };
   const openProduct = async () => {
     render(<App />);
     await userEvent.click(await screen.findByText("Lamp"));
@@ -156,17 +180,52 @@ describe("the browser's Back button", () => {
   });
 
   it("asks before dropping a text that is not saved, and stays after a no", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     await openProduct();
     act(() => setUnsaved(true));
     await press();
-    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    await asked();
+    expect(location.pathname).toBe("/products/p1");
+    await answer("Stay");
+    expect(question()).not.toBeInTheDocument();
     expect(list()).not.toBeInTheDocument();
     expect(location.pathname).toBe("/products/p1");
     await press();
+    await asked();
+    await answer("Leave");
     await waitFor(() => expect(list()).toBeInTheDocument());
     expect(location.pathname).toBe("/");
-    confirm.mockRestore();
+  });
+
+  it("keeps the text when it is pressed again while the question is open", async () => {
+    await openProduct();
+    await userEvent.type(screen.getByLabelText("Brand"), "Ikea");
+    await press();
+    await asked();
+    await pressAgain();
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    await answer("Stay");
+    expect(question()).not.toBeInTheDocument();
+    expect(location.pathname).toBe("/products/p1");
+    expect(screen.getByLabelText("Brand")).toHaveValue("Ikea");
+    await press();
+    await asked();
+    await pressAgain();
+    await answer("Leave");
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    expect(location.pathname).toBe("/");
+  });
+
+  it("asks before Forward too", async () => {
+    await openProduct();
+    await press();
+    await waitFor(() => expect(list()).toBeInTheDocument());
+    act(() => setUnsaved(true));
+    await act(async () => history.forward());
+    await asked();
+    expect(location.pathname).toBe("/");
+    await answer("Leave");
+    await waitFor(() => expect(location.pathname).toBe("/products/p1"));
+    expect(await screen.findByRole("heading", { name: "Lamp", level: 1 })).toBeInTheDocument();
   });
 
   it("waits for a save in flight", async () => {
@@ -247,14 +306,11 @@ describe("input that is not saved", () => {
   const click = async (name: string) => userEvent.click(await screen.findByRole("button", { name }));
   const follow = async (name: string) => userEvent.click(await screen.findByRole("link", { name }));
   const listShown = () => screen.queryByRole("heading", { name: "Products" }) !== null;
-  let confirm: MockInstance<typeof window.confirm>;
 
   beforeEach(() => {
     URL.createObjectURL = () => "blob:photo";
     URL.revokeObjectURL = () => {};
-    confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   });
-  afterEach(() => confirm.mockRestore());
 
   const choosePhoto = () =>
     userEvent.upload(screen.getByLabelText("Choose photos"), new File(["x"], "a.jpg", { type: "image/jpeg" }));
@@ -268,7 +324,8 @@ describe("input that is not saved", () => {
     await follow("All products");
     await act(async () => save.fail(new Error("disk full")));
 
-    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    await asked();
+    await answer("Stay");
     expect(screen.getByLabelText("City")).toHaveValue("Berlin");
     expect(screen.getByRole("alert")).toHaveTextContent("disk full");
   });
@@ -284,7 +341,7 @@ describe("input that is not saved", () => {
       save.succeed({ settings: { ...SETTINGS, seller_city: "Berlin" }, warning: null, damaged: false }),
     );
     await waitFor(() => expect(listShown()).toBe(true));
-    expect(confirm).not.toHaveBeenCalled();
+    expect(question()).not.toBeInTheDocument();
   });
 
   it("stays on a new product when creating it fails while leaving", async () => {
@@ -297,7 +354,8 @@ describe("input that is not saved", () => {
     await follow("All products");
     await act(async () => creation.fail(new Error("Could not reach Notion.")));
 
-    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    await asked();
+    await answer("Stay");
     expect(screen.getByAltText("a.jpg")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Could not reach Notion.");
   });
@@ -312,7 +370,7 @@ describe("input that is not saved", () => {
     expect(asksBeforeClosing()).toBe(false);
     await follow("All products");
     expect(listShown()).toBe(true);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(question()).not.toBeInTheDocument();
   });
 
   it("asks about photos and notes that were never sent", async () => {
@@ -327,11 +385,12 @@ describe("input that is not saved", () => {
     expect(asksBeforeClosing()).toBe(true);
 
     await follow("All products");
+    await answer("Stay");
     expect(listShown()).toBe(false);
-    confirm.mockReturnValueOnce(true);
+    expect(screen.getByAltText("a.jpg")).toBeInTheDocument();
     await click("Cancel");
-    expect(listShown()).toBe(true);
-    expect(confirm).toHaveBeenCalledTimes(2);
+    await answer("Leave");
+    await waitFor(() => expect(listShown()).toBe(true));
     expect(asksBeforeClosing()).toBe(false);
   });
 
@@ -342,7 +401,8 @@ describe("input that is not saved", () => {
     await userEvent.type(await screen.findByLabelText(/json answer/i), "x");
     expect(asksBeforeClosing()).toBe(true);
     await click("Back");
-    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/Claude's answer .*not applied/));
+    expect(question()).toHaveTextContent(/Claude's answer .*not applied/);
+    await answer("Stay");
     expect(screen.getByLabelText(/json answer/i)).toHaveValue("x");
   });
 });

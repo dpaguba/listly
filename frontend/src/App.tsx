@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { watchDeletion } from "./api";
 import { CacheProvider, createCache } from "./cache";
 import { Banner, type BannerMessage } from "./components/Banner";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { DeleteAllDialog } from "./components/DeleteAllDialog";
 import { Icon, Mark } from "./components/Icon";
 import { Link } from "./components/Link";
@@ -33,6 +34,9 @@ export function App() {
   const [message, setMessage] = useState<BannerMessage>(null);
   /** Shown on every screen, as it goes on whatever the person does meanwhile. */
   const [deletion, setDeletion] = useState<DeletionState>({ phase: "idle", error: null });
+  /** Asked before a screen with input that is not saved is left. */
+  const [question, setQuestion] = useState<string | null>(null);
+  const answer = useRef<((leave: boolean) => void) | null>(null);
   const [walkthrough, setWalkthrough] = useState(() => !onboardingDone());
 
   useEffect(() => watchDeletion(setDeletion), []);
@@ -53,7 +57,13 @@ export function App() {
           setMessage(null);
         }
         if (!stillWanted()) return false;
-        return !hasUnsaved() || window.confirm(leaveQuestion());
+        if (!hasUnsaved()) return true;
+        // A newer wish takes the place of the one that was asked about, whose answer is then no.
+        answer.current?.(false);
+        setQuestion(leaveQuestion());
+        return new Promise((resolve) => {
+          answer.current = resolve;
+        });
       },
     });
     return () => {
@@ -61,6 +71,14 @@ export function App() {
       removeGuard();
     };
   }, []);
+
+  const decide = (leave: boolean) => {
+    setQuestion(null);
+    answer.current?.(leave);
+    answer.current = null;
+  };
+  // The screen may be gone without an answer, for example because its product was deleted.
+  useEffect(() => decide(false), [place.path]);
 
   useArrival(place);
 
@@ -103,6 +121,17 @@ export function App() {
 
       <main id="main" className="container" tabIndex={-1}>
         <Banner floating message={message} onDismiss={() => setMessage(null)} />
+
+        {question && (
+          <ConfirmDialog
+            title="Leave this page?"
+            message={question}
+            confirmLabel="Leave"
+            cancelLabel="Stay"
+            onConfirm={() => decide(true)}
+            onCancel={() => decide(false)}
+          />
+        )}
 
         <DeleteAllDialog state={deletion} />
 
