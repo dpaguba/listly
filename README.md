@@ -178,7 +178,7 @@ For things you got rid of without selling them. Take the listing down first if t
 **Sold**
 
 1. Press **Sold**.
-2. Type the price you really got (`0` means given away). Check date, platform and seller, then **Save**.
+2. Type the price you really got (`0` means given away). Check date, platform and seller, then **Save**. The date is written as `05.03.2026`, or chosen in the calendar behind the button.
 3. Remove the listing on the platform yourself and press **Taken down**. Listly reminds you.
 
 **Edit sale** corrects a mistake. Only what you change there is saved. The **Sales** page shows totals per month and year.
