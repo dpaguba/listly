@@ -4,6 +4,7 @@ const idle = new Set<() => void>();
 
 const QUESTION = "Something on this page is not saved. Leave anyway?";
 
+let leaving = false;
 let unsaved = false;
 let question = QUESTION;
 
@@ -52,6 +53,17 @@ export function leaveQuestion(): string {
 
 export function hasUnsaved(): boolean {
   return unsaved;
+}
+
+/** Set from the question before leaving until it is answered with no, or the screen is gone. The dialog
+ * takes the focus out of the field that is being typed in, and that must not save it: nobody has decided
+ * yet, and after a yes there is no screen left to show that the save failed. */
+export function setLeaving(value: boolean): void {
+  leaving = value;
+}
+
+export function isLeaving(): boolean {
+  return leaving;
 }
 
 function announce() {

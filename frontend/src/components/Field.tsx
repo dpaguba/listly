@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from "react";
 
+import { isLeaving } from "../pending";
+
 interface FieldBaseProps {
   label: string;
   hint?: string;
@@ -26,6 +28,7 @@ interface TextFieldProps extends FieldBaseProps {
   inputMode?: "text" | "decimal" | "numeric";
   value: string;
   onChange: (value: string) => void;
+  /** The field was left, but not by the question before leaving the screen. */
   onCommit?: (value: string) => void;
   placeholder?: string;
 }
@@ -54,7 +57,7 @@ export function TextField({
         {...describedBy(id, error)}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
-        onBlur={(event) => onCommit?.(event.target.value)}
+        onBlur={(event) => !isLeaving() && onCommit?.(event.target.value)}
       />
       <FieldError id={id} error={error} />
     </div>
@@ -100,7 +103,7 @@ export function TextArea({
           placeholder={placeholder}
           readOnly={readOnly}
           onChange={(event) => onChange(event.target.value)}
-          onBlur={(event) => onCommit?.(event.target.value)}
+          onBlur={(event) => !isLeaving() && onCommit?.(event.target.value)}
         />
       </div>
       <FieldError id={id} error={error} />

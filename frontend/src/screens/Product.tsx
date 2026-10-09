@@ -30,10 +30,10 @@ import { PriceTag } from "../components/PriceTag";
 import { SoldDialog } from "../components/SoldDialog";
 import { ProductStatusPill } from "../components/StatusPill";
 import { formatDay, saleDay } from "../dates";
-import { useOnReturn, useTitle } from "../hooks";
+import { useOnReturn, useTitle, useUnsaved } from "../hooks";
 import { formatEuros } from "../money";
 import { nextStep, type Step } from "../next-step";
-import { pendingSaves, setUnsaved, track } from "../pending";
+import { pendingSaves, track } from "../pending";
 import {
   CONDITION_LABELS,
   PLATFORM_LABELS,
@@ -154,6 +154,7 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
   const [deleted, setDeleted] = useState(false);
 
   useTitle(product.title || "Untitled");
+  const setUnsaved = useUnsaved();
 
   const changeEdits = (next: Edits) => {
     latestEdits.current = next;
@@ -204,8 +205,6 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
     const { [name]: _dropped, ...rest } = latestEdits.current;
     changeEdits(rest);
   };
-
-  useEffect(() => () => setUnsaved(false), []);
 
   useEffect(() => {
     // Without the settings only the hint is missing. The server has the last word when publishing.

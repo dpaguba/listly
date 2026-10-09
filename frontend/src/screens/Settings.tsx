@@ -4,8 +4,8 @@ import { finishSignIn, loadAccountAds, messageOf, openSignIn, readSettings, refr
 import { Banner, type BannerMessage } from "../components/Banner";
 import { Checkbox, TextField } from "../components/Field";
 import { FormSkeleton } from "../components/Skeleton";
-import { useTitle } from "../hooks";
-import { pendingSaves, setUnsaved, track } from "../pending";
+import { useTitle, useUnsaved } from "../hooks";
+import { pendingSaves, track } from "../pending";
 import { applyTheme, currentTheme, type Theme } from "../theme";
 import { PLATFORM_LABELS, type ListingPlatform, type Settings } from "../types";
 
@@ -29,14 +29,13 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const [theme, setTheme] = useState<Theme>(() => currentTheme());
 
   useTitle("Settings");
+  const setUnsaved = useUnsaved();
 
   const show = (next: Settings) => {
     shown.current = next;
     setSettings(next);
     setUnsaved(!isSame(next, saved.current));
   };
-
-  useEffect(() => () => setUnsaved(false), []);
 
   const load = () => {
     setMessage(null);

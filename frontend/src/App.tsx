@@ -9,7 +9,7 @@ import { Icon, Mark } from "./components/Icon";
 import { Link } from "./components/Link";
 import { Onboarding } from "./components/Onboarding";
 import { forgetOnboarding, onboardingDone } from "./onboarding";
-import { hasUnsaved, leaveQuestion, pendingSaves, whenIdle } from "./pending";
+import { hasUnsaved, leaveQuestion, pendingSaves, setLeaving, whenIdle } from "./pending";
 import { goBack, navigate, scrollOf, setGuard, usePlace, type Place } from "./router";
 import { productPath, routeOf } from "./routes";
 import { GuideScreen } from "./screens/Guide";
@@ -60,6 +60,7 @@ export function App() {
         if (!hasUnsaved()) return true;
         // A newer wish takes the place of the one that was asked about, whose answer is then no.
         answer.current?.(false);
+        setLeaving(true);
         setQuestion(leaveQuestion());
         return new Promise((resolve) => {
           answer.current = resolve;
@@ -74,11 +75,12 @@ export function App() {
 
   const decide = (leave: boolean) => {
     setQuestion(null);
+    if (!leave) setLeaving(false);
     answer.current?.(leave);
     answer.current = null;
   };
   // The screen may be gone without an answer, for example because its product was deleted.
-  useEffect(() => decide(false), [place.path]);
+  useEffect(() => decide(false), [place.path, place.key]);
 
   useArrival(place);
 

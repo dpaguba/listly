@@ -14,6 +14,7 @@ const api = {
   promptForProduct: async () => ({ prompt: "Du bist", photo_count: 0 }),
   readSettings: async () => ({ settings: SETTINGS, warning: null, damaged: false }),
   writeSettings: vi.fn(),
+  patchProduct: vi.fn(),
   readSales: async () => ({ years: [], year: null, months: [], year_total_cents: 0, year_count: 0, sales: [], undated: [] }),
 };
 let deletionChanged: (state: DeletionState) => void;
@@ -237,6 +238,123 @@ describe("the browser's Back button", () => {
     expect(list()).not.toBeInTheDocument();
     await act(async () => finish());
     await waitFor(() => expect(list()).toBeInTheDocument());
+  });
+});
+
+describe("a field that is being typed in when the screen is left", () => {
+  type Way = "Back" | "Forward";
+  const screens = [
+    {
+      name: "a product",
+      path: "/products/p1",
+      field: async () => screen.findByLabelText("Title"),
+      typed: "Lamp typed",
+      save: api.patchProduct,
+      saved: { ...PRODUCT, title: "Lamp typed" } as unknown,
+      error: "Not saved: Title.",
+    },
+    {
+      name: "the settings",
+      path: "/settings",
+      field: async () => screen.findByLabelText("City"),
+      typed: " typed",
+      save: api.writeSettings,
+      saved: { settings: { ...SETTINGS, seller_city: " typed" }, warning: null, damaged: false } as unknown,
+      error: "Not saved.",
+    },
+  ];
+  const cases = screens.flatMap((shown) => (["Back", "Forward"] as Way[]).map((way) => ({ ...shown, way })));
+  const guide = () => screen.queryByRole("heading", { name: "How it works" });
+  const press = (way: Way) => act(async () => (way === "Back" ? history.back() : history.forward()));
+  /** The guide is behind it and before it in the history. */
+  const openBetween = async (path: string) => {
+    const state = (index: number) => ({ key: `k${index}`, index, from: null });
+    history.replaceState(state(0), "", "/guide");
+    history.pushState(state(1), "", path);
+    history.pushState(state(2), "", "/guide");
+    render(<App />);
+    await press("Back");
+    await waitFor(() => expect(location.pathname).toBe(path));
+  };
+  const asksLater = async () => {
+    await userEvent.click(screen.getByRole("link", { name: "Sales" }));
+    await screen.findByRole("heading", { name: "Sales" });
+    return question() !== null || asksBeforeClosing();
+  };
+
+  beforeEach(() => {
+    api.patchProduct.mockReset();
+    api.writeSettings.mockReset();
+  });
+
+  it.each(cases)("saves nothing on $name when $way is answered with Leave", async ({ way, path, field, typed, save }) => {
+    save.mockRejectedValue(new Error("offline"));
+    await openBetween(path);
+    await userEvent.type(await field(), " typed");
+    await press(way);
+    await asked();
+    expect(save).not.toHaveBeenCalled();
+    expect(await field()).toHaveValue(typed);
+    await answer("Leave");
+    await waitFor(() => expect(guide()).toBeInTheDocument());
+    expect(save).not.toHaveBeenCalled();
+    expect(await asksLater()).toBe(false);
+  });
+
+  it.each(cases)("goes on on $name when $way is answered with Stay", async ({ way, path, field, typed, save, saved }) => {
+    save.mockResolvedValue(saved);
+    await openBetween(path);
+    await userEvent.type(await field(), " typed");
+    await press(way);
+    await asked();
+    await answer("Stay");
+    expect(await field()).toHaveFocus();
+    expect(await field()).toHaveValue(typed);
+    expect(save).not.toHaveBeenCalled();
+    await userEvent.tab();
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  });
+
+  it.each(screens)("is saved on $name by the click on a link, which then waits", async ({ path, field, save, saved }) => {
+    save.mockResolvedValue(saved);
+    await openBetween(path);
+    await userEvent.type(await field(), " typed");
+    await userEvent.click(screen.getByRole("link", { name: "Sales" }));
+    expect(await screen.findByRole("heading", { name: "Sales" })).toBeInTheDocument();
+    expect(save).toHaveBeenCalledOnce();
+    expect(question()).not.toBeInTheDocument();
+  });
+
+  it.each(screens)("is not lost on $name when the save of that click fails", async ({ path, field, typed, save, error }) => {
+    save.mockRejectedValue(new Error("offline"));
+    await openBetween(path);
+    await userEvent.type(await field(), " typed");
+    await userEvent.click(screen.getByRole("link", { name: "Sales" }));
+    await asked();
+    await answer("Stay");
+    expect(screen.getByRole("alert")).toHaveTextContent(error);
+    expect(await field()).toHaveValue(typed);
+    await userEvent.click(screen.getByRole("link", { name: "How it works" }));
+    await asked();
+    await answer("Leave");
+    await waitFor(() => expect(guide()).toBeInTheDocument());
+    expect(await asksLater()).toBe(false);
+  });
+
+  it.each(screens)("tells on $name when a save fails that ran before Back", async ({ path, field, typed, save, error }) => {
+    const running = pending<unknown>();
+    save.mockReturnValueOnce(running.promise);
+    await openBetween(path);
+    await userEvent.type(await field(), " typed");
+    await userEvent.tab();
+    await press("Back");
+    expect(await screen.findByText("Finishing a save…")).toBeInTheDocument();
+    await act(async () => running.fail(new Error("offline")));
+    await asked();
+    expect(screen.getByText(new RegExp(error))).toBeInTheDocument();
+    await answer("Stay");
+    expect(await field()).toHaveValue(typed);
+    expect(location.pathname).toBe(path);
   });
 });
 

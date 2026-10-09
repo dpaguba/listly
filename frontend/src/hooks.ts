@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 
+import { setUnsaved } from "./pending";
 import { scrollOf, usePlace } from "./router";
 
 /** Calls back when the person comes back to this window, as something may have changed elsewhere. */
@@ -43,6 +44,21 @@ export function useScrollWhenReady(ready: boolean): void {
   useLayoutEffect(() => {
     if (ready) window.scrollTo(0, scrollOf(place));
   }, [ready]);
+}
+
+/** `setUnsaved` for one screen. What still happens to the screen after it is gone counts no more. */
+export function useUnsaved(): typeof setUnsaved {
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      setUnsaved(false);
+    };
+  }, []);
+  return (value, question) => {
+    if (shown.current) setUnsaved(value, question);
+  };
 }
 
 /** The name of the browser tab. */
