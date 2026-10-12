@@ -2,6 +2,19 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "rea
 
 import { bringToasts } from "../toasts";
 
+/** What had the focus when each dialog opened. */
+const openers = new WeakMap<Element, Element | null>();
+
+/** Two dialogs can close at once, and what opened the upper one is gone with the lower one. */
+function reachableOpener(dialog: HTMLElement): Element | null {
+  let opener = openers.get(dialog) ?? null;
+  for (;;) {
+    const around = opener?.closest("dialog");
+    if (!around || around.open) return opener;
+    opener = openers.get(around) ?? null;
+  }
+}
+
 interface ModalProps {
   label: string;
   /** "alertdialog" interrupts with a question. */
@@ -21,12 +34,17 @@ export function Modal({ label, role = "dialog", className = "", onClose, onKeyDo
   useLayoutEffect(() => {
     const element = dialog.current!;
     const around = document.activeElement?.closest<HTMLElement>("section[tabindex], main");
+    openers.set(element, document.activeElement);
     element.showModal();
     element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     const takeToastsBack = bringToasts(element);
     return () => {
       takeToastsBack();
       element.close();
+      // The browser gives the focus back, but only to where it can go at this moment.
+      if (document.activeElement === document.body || element.contains(document.activeElement)) {
+        (reachableOpener(element) as HTMLElement | null)?.focus();
+      }
       // The button that opened it may be gone or disabled by now.
       if (document.activeElement === document.body) around?.focus({ preventScroll: true });
     };

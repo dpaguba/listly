@@ -1058,6 +1058,7 @@ describe("selling", () => {
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "Close it" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sold" })).toHaveFocus();
     expect(hasUnsaved()).toBe(false);
   });
 
