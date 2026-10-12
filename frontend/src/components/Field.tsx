@@ -53,6 +53,7 @@ export function TextField({
       <input
         id={id}
         inputMode={inputMode}
+        autoComplete="off"
         value={value}
         {...describedBy(id, error)}
         placeholder={placeholder}

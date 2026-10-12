@@ -17,6 +17,7 @@ export function SearchField({ label, placeholder, value, onChange }: SearchField
       <input
         ref={input}
         type="search"
+        autoComplete="off"
         aria-label={label}
         placeholder={placeholder}
         value={value}
