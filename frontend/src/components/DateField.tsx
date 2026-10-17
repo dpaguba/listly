@@ -105,12 +105,16 @@ function Calendar({ chosen, min, max, today, onChoose, onClose }: CalendarProps)
   /** The focus follows the arrow keys into another month, but stays on the buttons above when they are used. */
   const focusDay = useRef(true);
 
+  const focusCurrent = () =>
+    grid.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
+
   useEffect(() => {
-    if (focusDay.current) grid.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
+    if (focusDay.current) focusCurrent();
     focusDay.current = false;
   }, [current]);
 
   const goTo = (day: string) => {
+    if (inRange(day) === current) return focusCurrent();
     focusDay.current = true;
     setCurrent(inRange(day));
   };
@@ -141,12 +145,14 @@ function Calendar({ chosen, min, max, today, onChoose, onClose }: CalendarProps)
       event.preventDefault();
       onClose();
     }
+    // After a click beside the days the calendar itself has the focus.
+    if (event.target === event.currentTarget) onGridKey(event);
     if (event.key !== "Tab") return;
     // The focus goes round in the calendar.
     const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([tabindex="-1"])')];
     const at = stops.indexOf(document.activeElement as HTMLElement);
     event.preventDefault();
-    stops.at((at + (event.shiftKey ? -1 : 1)) % stops.length)?.focus();
+    stops.at(event.shiftKey ? Math.max(at, 0) - 1 : (at + 1) % stops.length)?.focus();
   };
 
   const turn = (label: string, icon: "left" | "right", months: -1 | 1) => {
@@ -167,7 +173,14 @@ function Calendar({ chosen, min, max, today, onChoose, onClose }: CalendarProps)
   };
 
   return (
-    <div className="calendar" role="dialog" aria-modal="true" aria-label="Choose a day" onKeyDown={onKeyDown}>
+    <div
+      className="calendar"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Choose a day"
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+    >
       <div className="calendar-head">
         {turn("Previous month", "left", -1)}
         <strong id={titleId} aria-live="polite">

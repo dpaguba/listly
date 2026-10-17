@@ -51,6 +51,9 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
   const [seller, setSeller] = useState(recorded?.sold_by ?? "");
   const sellerTyped = useRef(false);
   const dirty = useRef(false);
+  /** A mouse button went down and has not become a click yet. */
+  const pressing = useRef(false);
+  const dateLeft = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** The question whether to drop what was entered. */
@@ -83,6 +86,19 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
     if (day < FIRST_DAY) return "The date of the sale cannot be before 2000. Check the year.";
     if (day > today) return "The date of the sale cannot be in the future.";
     return null;
+  };
+
+  /** The message moves everything below it. During a press it waits for the click, which would otherwise
+   * miss the button that was pressed. */
+  const leaveDate = () => {
+    if (pressing.current) dateLeft.current = true;
+    else setDateError(checkDate());
+  };
+
+  const endPress = () => {
+    pressing.current = false;
+    if (dateLeft.current) setDateError(checkDate());
+    dateLeft.current = false;
   };
 
   /** A string is why it cannot be saved. */
@@ -138,7 +154,13 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
   return (
     <>
       <Modal label={title} className="sale-dialog" onClose={close}>
-        <form noValidate onSubmit={submit}>
+        <form
+          noValidate
+          onSubmit={submit}
+          onPointerDownCapture={() => (pressing.current = true)}
+          onClickCapture={endPress}
+          onKeyDownCapture={endPress}
+        >
           <h2>{title}</h2>
           <div className="sale-fields">
             <TextField
@@ -155,7 +177,7 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
                 setDate(text);
                 setDateError(null);
               })}
-              onCommit={() => setDateError(checkDate())}
+              onCommit={leaveDate}
               error={dateError}
               min={FIRST_DAY}
               max={today}

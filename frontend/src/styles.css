@@ -89,7 +89,7 @@ a {
   outline-offset: 2px;
 }
 /* These get the focus only so that reading goes on there. */
-:is(h1, h2, h3, main, section, .delete-all):focus {
+:is(h1, h2, h3, main, section, .delete-all, .calendar):focus {
   outline: none;
 }
 
@@ -481,6 +481,9 @@ textarea[readonly] {
   padding-right: var(--control);
 }
 .calendar-popup {
+  padding: 0;
+}
+.calendar {
   padding: var(--space-3);
 }
 .calendar-head {

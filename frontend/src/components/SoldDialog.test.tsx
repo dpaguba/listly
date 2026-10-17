@@ -161,6 +161,19 @@ describe("a new sale", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("says it only after a press has become a click, as the message moves the buttons", async () => {
+    open(product({}, ["pending", "published"]));
+    await userEvent.clear(date());
+    await userEvent.type(date(), "31.02.2026");
+    const button = screen.getByRole("button", { name: "Cancel" });
+    const user = userEvent.setup();
+    await user.pointer({ keys: "[MouseLeft>]", target: button });
+    expect(date()).not.toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.pointer({ keys: "[/MouseLeft]", target: button });
+    expect(screen.getByRole("alert")).toHaveTextContent(/no such day/i);
+  });
+
   it("sends the typed day as it is in the calendar", async () => {
     open(product({}, ["pending", "published"]));
     await vi.waitFor(() => expect(seller()).toHaveValue("Ben"));
@@ -240,6 +253,19 @@ describe("the calendar", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Sold" })).toBeInTheDocument();
     expect(date()).toHaveValue("05.03.2026");
+    expect(opener()).toHaveFocus();
+  });
+
+  it("keeps the keys after a click beside the days", async () => {
+    await openCalendar("05.03.2026");
+    await userEvent.click(within(calendar()).getByText("March 2026"));
+    expect(calendar()).toHaveFocus();
+    await press("{ArrowRight}");
+    expect(day("6 March 2026")).toHaveFocus();
+    await userEvent.click(within(calendar()).getByText("Mo"));
+    await press("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Choose a day" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Sold" })).toBeInTheDocument();
     expect(opener()).toHaveFocus();
   });
 
