@@ -78,7 +78,10 @@ export function Dropdown<T extends string>({
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "Tab") {
-      setOpen(false);
+      if (open) {
+        setOpen(false);
+        if (active !== selected) onChange(entries[active]!.value);
+      }
       return;
     }
     const from = open ? active : selected;
@@ -126,7 +129,15 @@ export function Dropdown<T extends string>({
         <span className="dropdown-arrow" aria-hidden="true" />
       </button>
 
-      <Popup open={open} anchor={trigger} wide className="dropdown-list" onOutside={() => setOpen(false)}>
+      <Popup
+        open={open}
+        anchor={trigger}
+        wide
+        className="dropdown-list"
+        onOutside={() => setOpen(false)}
+        // The focus, and with it the keys, stay with the button.
+        onMouseDown={(event) => event.preventDefault()}
+      >
         <ul ref={list} id={listId} role="listbox" aria-labelledby={labelId}>
           {entries.map((entry, index) => (
             <li

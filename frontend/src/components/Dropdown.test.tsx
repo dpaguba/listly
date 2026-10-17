@@ -200,6 +200,30 @@ describe("the keyboard like in a native select", () => {
     expect(screen.getAllByRole("option")).toHaveLength(4);
   });
 
+  it("takes the active option with Tab and moves on", async () => {
+    const onChange = compact();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    await userEvent.tab();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("Lowest price");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox")).not.toHaveFocus();
+  });
+
+  it("reports nothing when Tab leaves it as it was", async () => {
+    const onChange = compact();
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.tab();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the focus when the edge of the list is pressed", async () => {
+    compact();
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.click(screen.getByRole("listbox").parentElement!);
+    expect(screen.getByRole("combobox")).toHaveFocus();
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+  });
+
   it("scrolls to the active option", async () => {
     const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
     compact();
