@@ -79,7 +79,7 @@ The page draws every control itself, so that both themes and both systems look t
 
 - `Popup.tsx` is under everything that opens over the page: `Dropdown`, the calendar of `DateField` and `Tooltip`. It is a popover in the browser's top layer, so no dialog or panel cuts it off. The messages (`toasts.ts`) are one too.
 - `DateField` holds the text as typed (DD.MM.YYYY). `parseDay` in `dates.ts` turns it into YYYY-MM-DD, which is all the server gets. Days are counted in UTC, never in the time zone of the computer.
-- The question before leaving is a `ConfirmDialog` in `App.tsx`. The router waits for the answer, with the address of the open screen restored meanwhile. Another Back during the question asks again and answers the first with no.
+- The question before leaving is a `ConfirmDialog` in `App.tsx`. The router waits for the answer, with the address of the open screen restored meanwhile. Another Back during the question asks again and answers the first with no. The dialog takes the focus out of the field that is being typed in. `isLeaving` in `pending.ts` keeps that from saving it. A click on a link has left the field already, so it saves, and the page leaves when the save is through.
 
 What stays with the system: its file window, and the browser's own question when a tab with unsaved input is reloaded or closed. A page can replace neither.
 
