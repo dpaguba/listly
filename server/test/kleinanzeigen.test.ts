@@ -65,6 +65,17 @@ describe("filling in the form", () => {
     expect(form.sent()).toBeNull();
   });
 
+  it("offers no shipping when the description says pickup only", async () => {
+    await fill({ description: "Zwei Gasflaschen.\n\nNur Abholung.\nPrivatverkauf." });
+    expect(await page.locator("#ad-shipping-enabled-no").isChecked()).toBe(true);
+    expect(await page.locator("#ad-shipping-enabled-yes").isChecked()).toBe(false);
+  });
+
+  it("keeps shipping when pickup is only mentioned", async () => {
+    await fill({ description: "Tisch. Abholung bevorzugt.\n\nVersand möglich, nicht nur Abholung." });
+    expect(await page.locator("#ad-shipping-enabled-yes").isChecked()).toBe(true);
+  });
+
   it("sets the price type and Direkt kaufen to what was asked for", async () => {
     await fill({ priceType: "vb", directBuy: true });
     expect(await page.locator("#ad-price-type").innerText()).toBe("VB");

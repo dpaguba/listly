@@ -83,7 +83,7 @@ async function fill(page: Page, draft: ListingDraft, report: Report, opened: () 
   await jitter(500, 1000);
   await setAttributes(page, draft, notes);
   await setPrice(page, draft);
-  await setShipping(page);
+  await setShipping(page, !isPickupOnly(draft));
   await setDirectBuy(page, draft.directBuy);
   if (draft.postalCode && (await page.locator(POSTAL_CODE).inputValue()) !== draft.postalCode) {
     await page.locator(POSTAL_CODE).fill(draft.postalCode);
@@ -379,12 +379,22 @@ function priceTypeOf(page: Page): Promise<string> {
   return page.locator(`${PRICE_TYPE}-selected-option`).innerText();
 }
 
+/** The description says it in a sentence of its own, as the buyer reads it. */
+function isPickupOnly({ description }: ListingDraft): boolean {
+  return /^\s*nur (selbst)?abholung\b/im.test(description);
+}
+
 /** Not every category offers shipping. */
-async function setShipping(page: Page): Promise<void> {
-  const shipping = page.locator("#ad-shipping-enabled-yes");
-  if ((await shipping.count()) === 0 || (await shipping.isChecked())) return;
-  await page.locator('label[for="ad-shipping-enabled-yes"]').click();
+async function setShipping(page: Page, wanted: boolean): Promise<void> {
+  const id = shippingId(wanted);
+  const choice = page.locator(`#${id}`);
+  if ((await choice.count()) === 0 || (await choice.isChecked())) return;
+  await page.locator(`label[for="${id}"]`).click();
   await jitter(300, 600);
+}
+
+function shippingId(wanted: boolean): string {
+  return `ad-shipping-enabled-${wanted ? "yes" : "no"}`;
 }
 
 /** "Direkt kaufen" is a checkbox or a pair of radio buttons, depending on the ad. The inputs are
@@ -438,6 +448,11 @@ async function verify(page: Page, draft: ListingDraft): Promise<void> {
   if (draft.postalCode && (await page.locator(POSTAL_CODE).inputValue()) !== draft.postalCode) {
     // Without the values, as errors are logged and saved in Notion.
     wrong.push("the postal code is not the one from the settings");
+  }
+
+  if (isPickupOnly(draft)) {
+    const shipping = page.locator(`#${shippingId(true)}`);
+    if ((await shipping.count()) > 0 && (await shipping.isChecked())) wrong.push("shipping is offered although it is pickup only");
   }
 
   const directBuy = await directBuyOf(page);
