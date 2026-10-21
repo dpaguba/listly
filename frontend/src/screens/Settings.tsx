@@ -180,7 +180,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           Stop before submitting, so that I check the form and press the last button myself
         </Checkbox>
         <Checkbox checked={settings.direct_buy} onChange={(checked) => save({ ...settings, direct_buy: checked })}>
-          Offer Direkt kaufen
+          Offer Direkt kaufen where Kleinanzeigen allows it
         </Checkbox>
       </section>
 

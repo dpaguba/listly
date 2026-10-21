@@ -84,7 +84,7 @@ async function fill(page: Page, draft: ListingDraft, report: Report, opened: () 
   await setAttributes(page, draft, notes);
   await setPrice(page, draft);
   await setShipping(page, !isPickupOnly(draft));
-  await setDirectBuy(page, draft.directBuy);
+  await setDirectBuy(page, draft, notes);
   if (draft.postalCode && (await page.locator(POSTAL_CODE).inputValue()) !== draft.postalCode) {
     await page.locator(POSTAL_CODE).fill(draft.postalCode);
     await jitter(400, 800);
@@ -399,8 +399,12 @@ function shippingId(wanted: boolean): string {
 
 /** "Direkt kaufen" is a checkbox or a pair of radio buttons, depending on the ad. The inputs are
  * invisible, only their labels can be clicked. */
-async function setDirectBuy(page: Page, wanted: boolean): Promise<void> {
+async function setDirectBuy(page: Page, { directBuy: wanted, priceType }: ListingDraft, notes: string[]): Promise<void> {
   const state = await directBuyOf(page);
+  // Not every category offers it, nor does an ad without shipping. The ad is wanted all the same.
+  if (state === null && wanted && priceType !== "zu_verschenken") {
+    notes.push("Direkt kaufen is not offered for this ad, so it was published without it.");
+  }
   if (state === null || state === wanted) return;
   const isCheckbox = (await page.locator("#ad-buy-now-condensed").count()) > 0;
   await page.locator(`label[for="${isCheckbox ? "ad-buy-now-condensed" : `ad-buy-now-${wanted}`}"]`).click();
@@ -456,11 +460,7 @@ async function verify(page: Page, draft: ListingDraft): Promise<void> {
   }
 
   const directBuy = await directBuyOf(page);
-  if (directBuy === null) {
-    if (draft.directBuy && draft.priceType !== "zu_verschenken") {
-      wrong.push("Direkt kaufen is not offered for this ad. Switch it off in Settings to publish without it");
-    }
-  } else if (directBuy !== draft.directBuy) {
+  if (directBuy !== null && directBuy !== draft.directBuy) {
     wrong.push(`Direkt kaufen could not be switched ${draft.directBuy ? "on" : "off"}`);
   }
   if ((await page.locator('input[name="articles"]:checked').count()) > 0) wrong.push("a paid option is selected");

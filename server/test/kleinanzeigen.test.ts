@@ -142,12 +142,17 @@ describe("what is wrong in the form", () => {
     ["shorttitle", {}, /title/i],
     ["stuckbuynow", {}, /Direkt kaufen/],
     ["otherbuynow", {}, /Direkt kaufen/],
-    ["nobuynow", { directBuy: true }, /Direkt kaufen/],
     ["paid", {}, /paid/],
   ])("stops at %s and names the field", async (variant, changes, reason) => {
     await skipCategory(variant);
     await expect(fill(changes)).rejects.toThrow(reason);
     expect(await clicks()).toBe(0);
+  });
+
+  it("goes on without Direkt kaufen where the site does not offer it, and says so", async () => {
+    await skipCategory("nobuynow");
+    const { notes } = await fill({ directBuy: true });
+    expect(notes).toEqual([expect.stringContaining("Direkt kaufen is not offered")]);
   });
 
   it("accepts a form without Direkt kaufen when it is not wanted", async () => {

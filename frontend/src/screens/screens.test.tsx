@@ -769,7 +769,7 @@ describe("the settings", () => {
   it("switches the two publishing options, both off at first", async () => {
     render(<SettingsScreen onBack={vi.fn()} />);
     const stop = await screen.findByRole("checkbox", { name: /stop before submitting/i });
-    const direct = screen.getByRole("checkbox", { name: "Offer Direkt kaufen" });
+    const direct = screen.getByRole("checkbox", { name: /^Offer Direkt kaufen/ });
     expect(stop).not.toBeChecked();
     expect(direct).not.toBeChecked();
     await userEvent.click(direct);
@@ -792,7 +792,7 @@ describe("the settings", () => {
         new Promise((resolve) => (finish = () => resolve({ settings, warning: null, damaged: false }))),
     );
     render(<SettingsScreen onBack={vi.fn()} />);
-    const direct = await screen.findByRole("checkbox", { name: "Offer Direkt kaufen" });
+    const direct = await screen.findByRole("checkbox", { name: /^Offer Direkt kaufen/ });
     await userEvent.click(direct);
     await userEvent.click(direct);
     await act(async () => finish());
@@ -821,7 +821,7 @@ describe("the settings", () => {
     let fail!: () => void;
     api.writeSettings.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = () => reject(new Error("disk full")))));
     render(<SettingsScreen onBack={vi.fn()} />);
-    const direct = await screen.findByRole("checkbox", { name: "Offer Direkt kaufen" });
+    const direct = await screen.findByRole("checkbox", { name: /^Offer Direkt kaufen/ });
     const stop = screen.getByRole("checkbox", { name: /stop before submitting/i });
     await userEvent.click(direct);
     await userEvent.click(stop);
@@ -845,7 +845,7 @@ describe("the settings", () => {
       )
       .mockRejectedValueOnce(new Error("disk full"));
     render(<SettingsScreen onBack={vi.fn()} />);
-    await userEvent.click(await screen.findByRole("checkbox", { name: "Offer Direkt kaufen" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /^Offer Direkt kaufen/ }));
     const stop = screen.getByRole("checkbox", { name: /stop before submitting/i });
     await userEvent.click(stop);
     await act(async () => finish());
