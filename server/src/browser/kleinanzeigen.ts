@@ -255,12 +255,16 @@ async function attributesOf(page: Page): Promise<Attribute[]> {
     field,
     name: label.replace(/\(optional\)|\*|Erforderlich/g, "").trim(),
     value,
-    required: !label.includes("(optional)"),
+    // The site marks what is required, and most other fields carry no mark at all.
+    required: /\*|Erforderlich/.test(label),
   }));
 }
 
 async function setAttributes(page: Page, draft: ListingDraft, notes: string[]): Promise<void> {
   const { brand, color, size, material, condition } = draft;
+  const iPhone = iPhoneIn(draft.title);
+  const storage = iPhone && /\b\d+ ?[GT]B\b/i.exec(`${draft.title} ${size ?? ""}`)?.[0];
+  const battery = batteryIn(draft.description);
   const wanted: { label: RegExp; value: string | null; choose: (options: string[]) => string | undefined }[] = [
     { label: /^marke$/i, value: brand, choose: (options) => findSame(options, brand!) },
     { label: /^farbe$/i, value: color, choose: (options) => findColor(options, color!) },
@@ -271,6 +275,10 @@ async function setAttributes(page: Page, draft: ListingDraft, notes: string[]): 
       value: condition && CONDITIONS[condition][0]!,
       choose: (options) => CONDITIONS[condition!].map((name) => findSame(options, name)).find(Boolean),
     },
+    { label: /^modell$/i, value: iPhone, choose: (options) => findSame(options, iPhone!) },
+    { label: /^speicher\b/i, value: storage ?? null, choose: (options) => findSame(options, storage!) },
+    { label: /^betriebssystem$/i, value: iPhone && "iOS", choose: (options) => findSame(options, "iOS") },
+    { label: /^akkuzustand$/i, value: battery === null ? null : `${battery}%`, choose: (options) => findBattery(options, battery!) },
   ];
   for (const { label, value, choose } of wanted) {
     if (!value?.trim()) continue;
@@ -498,13 +506,34 @@ function findColor(options: string[], value: string): string | undefined {
   return findSame(options, value) ?? findSame(options, first) ?? options.find((option) => plain(option) && plain(first).endsWith(plain(option)));
 }
 
-/** "EUR 39" is size 39, and "< 40" where the list starts at 40. */
+function iPhoneIn(title: string): string | null {
+  const [found] = /\biPhone (\d+[a-z]?|XS|XR|X|SE)( Pro Max| Pro| Plus| mini| Air| Max)?\b/i.exec(title) ?? [];
+  return found ?? null;
+}
+
+/** "Batterie hat 90% maximale Kapazität" is 90. */
+function batteryIn(description: string): number | null {
+  const [, percent] = /(?:batterie|akku)[^%\n]{0,120}?\b(\d{1,3}) ?%/i.exec(description) ?? [];
+  return percent && Number(percent) <= 100 ? Number(percent) : null;
+}
+
+/** The options are ranges: "Neu (100%)", "Gut (85 – 94%)" and "Schwach (< 80%)". */
+function findBattery(options: string[], percent: number): string | undefined {
+  return options.find((option) => {
+    const [, below, from, to] = /\((<)? ?(\d+)(?:\D+(\d+))?%\)/.exec(option) ?? [];
+    if (!from) return false;
+    return below ? percent < Number(from) : percent >= Number(from) && percent <= Number(to ?? from);
+  });
+}
+
+/** "EUR 39" is size 39, "XS" is "XS (34)", and 37 is "< 40" where the list starts at 40. */
 function findSize(options: string[], value: string): string | undefined {
   const simple = (text: string) => tidy(text).toLowerCase().replace(/^(größe|gr\.?|eur?)\s*(?=\d)/, "").replace(",", ".");
   const size = simple(value);
   const number = /^\d+(\.\d+)?$/.test(size) ? Number(size) : null;
   return (
     options.find((option) => simple(option) === size) ??
+    options.find((option) => simple(option).replace(/ \(\d+\)$/, "") === size) ??
     options.find((option) => {
       const [, sign, limit] = /^([<>]) ?(\d+(?:\.\d+)?)$/.exec(simple(option)) ?? [];
       return number !== null && limit && (sign === "<" ? number < Number(limit) : number > Number(limit));

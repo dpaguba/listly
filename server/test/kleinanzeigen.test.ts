@@ -124,6 +124,33 @@ describe("filling in the form", () => {
     expect(missing).toEqual([]);
   });
 
+  it("finds a letter size that is listed together with its number", async () => {
+    await skipCategory("lettersize");
+    expect((await fill({ size: "XS" })).missing).toEqual([]);
+    expect(await attribute("size")).toBe("xs (34)");
+  });
+
+  it.each([
+    ["90", "gut (85 – 94%)"],
+    ["95", "sehr gut (95 – 99%)"],
+    ["82", "in ordnung (80 – 84%)"],
+    ["100", "neu (100%)"],
+    ["79", "schwach (< 80%)"],
+  ])("fills in what the ad says about an iPhone with a battery at %s%", async (percent, battery) => {
+    await skipCategory("phone");
+    const { notes, missing } = await fill({
+      title: "Apple iPhone 12 128GB Rot mit OVP",
+      description: `Funktioniert. Batterie hat ${percent}% maximale Kapazität. Das Foto mit 97% ist älter.`,
+    });
+    const phone = (name: string) => value(`input[type=hidden][name="attributeMap[${name}]"]`);
+    expect(await phone("model")).toBe("iphone 12");
+    expect(await phone("storage")).toBe("128 gb");
+    expect(await phone("operating_system")).toBe("ios");
+    expect(await phone("battery_condition")).toBe(battery);
+    expect(await phone("ram")).toBe("");
+    expect({ notes, missing }).toEqual({ notes: [], missing: [] });
+  });
+
   it("names the required fields that are still empty", async () => {
     const { missing } = await fill({ size: "XL", condition: null });
     expect(missing).toEqual(["Größe", "Zustand"]);

@@ -24,7 +24,7 @@
     <div><label for="schuhe_herren.size">Größe<span aria-hidden="true">*</span> <span class="sr-only">Erforderlich</span></label>
       <div><input type="hidden" name="attributeMap[schuhe_herren.size]" value="">
         <button id="schuhe_herren.size" type="button" role="combobox" aria-expanded="false" data-options="&lt; 38|38|39|39.5|40|&gt; 50">Bitte wählen</button></div></div>
-    <div><label for="schuhe_herren.color">Farbe (optional)</label>
+    <div><label for="schuhe_herren.color">Farbe</label>
       <div><input type="hidden" name="attributeMap[schuhe_herren.color]" value="">
         <button id="schuhe_herren.color" type="button" role="combobox" aria-expanded="false" data-options="Blau|Rot|Schwarz">Bitte wählen</button></div></div>
     <div><label for="schuhe_herren.condition">Zustand<span aria-hidden="true">*</span> <span class="sr-only">Erforderlich</span></label>
@@ -97,6 +97,23 @@
     document.body.append(list);
   }
 
+  // Fields that phones have on top, with a few of their options.
+  const PHONE = {
+    model: ["Modell", "iPhone 12 Pro|iPhone 12|iPhone XR"],
+    storage: ["Speicher (GB)", "64 GB|128 GB|1 TB"],
+    operating_system: ["Betriebssystem", "Android|iOS"],
+    battery_condition: ["Akkuzustand", "Neu (100%)|Sehr gut (95 – 99%)|Gut (85 – 94%)|In Ordnung (80 – 84%)|Schwach (< 80%)|Defekt"],
+    ram: ["Arbeitsspeicher (RAM)", "4 GB|6 GB"],
+  };
+  if (query.has("phone")) {
+    for (const [name, [label, options]] of Object.entries(PHONE)) {
+      byId("schuhe_herren.color").closest("div").parentElement.insertAdjacentHTML("afterend", `<div><label for="${name}">${label}</label>
+        <div><input type="hidden" name="attributeMap[${name}]" value="">
+          <button id="${name}" type="button" role="combobox" aria-expanded="false" data-options="${options.replaceAll("<", "&lt;")}">Bitte wählen</button></div></div>`);
+    }
+  }
+  if (query.has("lettersize")) byId("schuhe_herren.size").dataset.options = "XXS (32)|XS (34)|S (36)";
+
   function start() {
     document.querySelector("input[type=file]").onchange = async (event) => {
       for (const file of event.target.files) {
@@ -120,7 +137,7 @@
       for (const error of document.querySelectorAll(".text-critical")) error.remove();
       const empty = [...document.querySelectorAll("input[name^=attributeMap][type=hidden]")].filter((input) => {
         const id = input.name.slice("attributeMap[".length, -1);
-        return !input.value && !document.querySelector(`label[for="${id}"]`).textContent.includes("(optional)");
+        return !input.value && document.querySelector(`label[for="${id}"]`).textContent.includes("*");
       });
       for (const input of empty) {
         const error = document.createElement("div");
