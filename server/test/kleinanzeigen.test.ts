@@ -109,6 +109,7 @@ describe("filling in the form", () => {
     ["a brand written differently", { brand: "levis" }, "brand", "levi's"],
     ["the first of several colours", { color: "Schwarz/Weiß" }, "color", "schwarz"],
     ["the colour inside a shade", { color: "dunkelblau" }, "color", "blau"],
+    ["the colour of an Apple device", { color: "Space Gray" }, "color", "grau"],
     ["a size below the list", { size: "EU 37,5" }, "size", "< 38"],
     ["a size above the list", { size: "52" }, "size", "> 50"],
     ["a half size", { size: "39,5" }, "size", "39.5"],
@@ -124,9 +125,14 @@ describe("filling in the form", () => {
     expect(missing).toEqual([]);
   });
 
-  it("finds a letter size that is listed together with its number", async () => {
+  it("chooses Sonstige when the brand is required and unknown", async () => {
+    expect(await fill({ brand: null })).toMatchObject({ notes: [], missing: [] });
+    expect(await attribute("brand")).toBe("sonstige");
+  });
+
+  it.each(["XS", "34"])("finds the size %s where letter and number are listed together", async (size) => {
     await skipCategory("lettersize");
-    expect((await fill({ size: "XS" })).missing).toEqual([]);
+    expect((await fill({ size })).missing).toEqual([]);
     expect(await attribute("size")).toBe("xs (34)");
   });
 

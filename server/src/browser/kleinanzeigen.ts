@@ -261,7 +261,9 @@ async function attributesOf(page: Page): Promise<Attribute[]> {
 }
 
 async function setAttributes(page: Page, draft: ListingDraft, notes: string[]): Promise<void> {
-  const { brand, color, size, material, condition } = draft;
+  const { color, size, material, condition } = draft;
+  const brandIsRequired = (await attributesOf(page)).some(({ name, required }) => required && /^marke$/i.test(name));
+  const brand = draft.brand?.trim() || (brandIsRequired ? "Sonstige" : null);
   const iPhone = iPhoneIn(draft.title);
   const storage = iPhone && /\b\d+ ?[GT]B\b/i.exec(`${draft.title} ${size ?? ""}`)?.[0];
   const battery = batteryIn(draft.description);
@@ -502,6 +504,7 @@ function findSame(options: string[], value: string): string | undefined {
 
 /** "Rot/Weiß" is mainly red, and "dunkelblau" is a blue. */
 function findColor(options: string[], value: string): string | undefined {
+  value = value.replace(/^(space )?gr[ae]y$/i, "Grau");
   const first = value.split(/[/,&+]| und /)[0]!;
   return findSame(options, value) ?? findSame(options, first) ?? options.find((option) => plain(option) && plain(first).endsWith(plain(option)));
 }
@@ -526,14 +529,14 @@ function findBattery(options: string[], percent: number): string | undefined {
   });
 }
 
-/** "EUR 39" is size 39, "XS" is "XS (34)", and 37 is "< 40" where the list starts at 40. */
+/** "EUR 39" is size 39, "XS" and "34" are "XS (34)", and 37 is "< 40" where the list starts at 40. */
 function findSize(options: string[], value: string): string | undefined {
   const simple = (text: string) => tidy(text).toLowerCase().replace(/^(größe|gr\.?|eur?)\s*(?=\d)/, "").replace(",", ".");
   const size = simple(value);
   const number = /^\d+(\.\d+)?$/.test(size) ? Number(size) : null;
   return (
     options.find((option) => simple(option) === size) ??
-    options.find((option) => simple(option).replace(/ \(\d+\)$/, "") === size) ??
+    options.find((option) => /^(\S+) \((\d+)\)$/.exec(simple(option))?.slice(1).includes(size)) ??
     options.find((option) => {
       const [, sign, limit] = /^([<>]) ?(\d+(?:\.\d+)?)$/.exec(simple(option)) ?? [];
       return number !== null && limit && (sign === "<" ? number < Number(limit) : number > Number(limit));
