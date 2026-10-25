@@ -1,3 +1,4 @@
+import { currentPrice } from "./money";
 import { STATUS_FILTERS, type Product, type ProductStatus } from "./types";
 
 export const SORTS = {
@@ -42,11 +43,19 @@ export function search(products: Product[], text: string): Product[] {
   });
 }
 
-/** The list comes newest first. Products without a price are last in both directions. */
+/** What is over goes below what is still for sale: first the sold, then the thrown away. */
+const LAST: ProductStatus[] = ["sold", "discarded", "archived"];
+
 export function sorted(products: Product[], sort: Sort): Product[] {
+  return inOrder(products, sort).toSorted((a, b) => LAST.indexOf(a.status) - LAST.indexOf(b.status));
+}
+
+/** The list comes newest first. Products without a price are last in both directions. */
+function inOrder(products: Product[], sort: Sort): Product[] {
   const byPrice = (direction: 1 | -1) => (a: Product, b: Product) => {
-    if (a.price_cents === null || b.price_cents === null) return Number(a.price_cents === null) - Number(b.price_cents === null);
-    return direction * (a.price_cents - b.price_cents);
+    const [first, second] = [currentPrice(a), currentPrice(b)];
+    if (first === null || second === null) return Number(first === null) - Number(second === null);
+    return direction * (first - second);
   };
   switch (sort) {
     case "newest":

@@ -1,3 +1,5 @@
+import type { Product } from "./types";
+
 /** Whole cents from "12", "12,50" or "12.50". Null for anything else, "1.250,00" included. */
 export function parsePrice(text: string): number | null {
   const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(text.trim());
@@ -14,4 +16,9 @@ export function formatAmount(cents: number): string {
 
 export function formatEuros(cents: number): string {
   return `${formatAmount(cents)} €`;
+}
+
+/** What a sold product brought in, and what is asked for any other. */
+export function currentPrice({ status, sale, price_cents }: Pick<Product, "status" | "sale" | "price_cents">): number | null {
+  return (status === "sold" ? sale?.price_cents : null) ?? price_cents;
 }
