@@ -49,4 +49,15 @@ describe("sorting", () => {
     expect(titles(sorted(products, sort))).toEqual(order);
     expect(titles(products)).toEqual(["b", "c", "a", "Ä"]);
   });
+
+  it.each(["newest", "oldest", "cheapest", "dearest", "title"] as const)(
+    "puts the sold and then the thrown away below the rest by %s",
+    (sort) => {
+      const products = (["discarded", "sold", "ready", "discarded", "published", "sold", "draft"] as const).map(
+        (status, i) => ({ ...product(`${i}`, i * 100), status, sale: null }) as Product,
+      );
+      const order = sorted(products, sort).map(({ status }) => status);
+      expect(order.slice(3)).toEqual(["sold", "sold", "discarded", "discarded"]);
+    },
+  );
 });
