@@ -16,8 +16,6 @@ interface PlatformBlockProps {
   disabled: boolean;
   /** Whether publishing here is what most likely comes next. */
   suggested?: boolean;
-  /** From the settings. Null until they are known. */
-  stopBeforeSubmit: boolean | null;
   onPublish: () => void;
   onConfirm: (online: boolean) => void;
   onTakenDown: () => void;
@@ -30,7 +28,6 @@ export function PlatformBlock({
   canPublish,
   disabled,
   suggested = false,
-  stopBeforeSubmit,
   onPublish,
   onConfirm,
   onTakenDown,
@@ -57,14 +54,6 @@ export function PlatformBlock({
           </button>
         )}
       </div>
-
-      {publishable && stopBeforeSubmit !== null && (
-        <p className="muted">
-          {stopBeforeSubmit
-            ? "Listly fills in the form, you check it and submit it"
-            : "Listly fills in the form and submits it"}
-        </p>
-      )}
 
       {!publishable && !progress && (!status || status === "pending" || status === "failed") && (
         <p className="muted">Not listed</p>
@@ -106,7 +95,7 @@ export function PlatformBlock({
       {url &&
         (/^https?:\/\//i.test(url) ? (
           <a className="listing-link" href={url} target="_blank" rel="noreferrer">
-            <span>{url}</span>
+            <span>Open the listing</span>
             <Icon name="external" />
           </a>
         ) : (

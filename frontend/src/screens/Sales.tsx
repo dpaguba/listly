@@ -42,7 +42,7 @@ export function Sales({ onOpen }: SalesProps) {
   useOnReturn(() => cache.refreshSales(chosen));
 
   return (
-    <div className="narrow sales-page">
+    <div className="wide sales-page">
       <div className="page-head">
         <h1 tabIndex={-1}>Sales</h1>
         {!report && !error && <YearsSkeleton />}
@@ -103,68 +103,65 @@ function Report({ report, onOpen }: { report: SalesReport; onOpen: (id: string) 
   }
 
   const unpriced = [...sales, ...undated].filter(({ price_cents }) => price_cents === null).length;
-  const priced = sales.filter(({ price_cents }) => price_cents !== null).length;
   const best = Math.max(...months.map(({ total_cents }) => total_cents));
 
   return (
     <>
-      {year !== null && (
-        <div className="totals">
-          <p className="total">
-            <strong>{formatEuros(year_total_cents)}</strong>
-            <span>{count(year_count, "item")} sold</span>
-          </p>
-          {priced > 1 && (
-            <p className="total small">
-              <strong>{formatEuros(Math.round(year_total_cents / priced))}</strong>
-              <span>on average</span>
+      <div className="sales-summary">
+        {year !== null && (
+          <div className="totals">
+            <p className="total">
+              <strong>{formatEuros(year_total_cents)}</strong>
+              <span>{count(year_count, "item")} sold</span>
             </p>
-          )}
-        </div>
-      )}
-      {unpriced > 0 && (
-        <p className="muted" role="note">
-          {count(unpriced, "sale")} {unpriced === 1 ? "has" : "have"} no price:{" "}
-          {unpriced === 1 ? "it counts as an item and adds" : "they count as items and add"} nothing to the total.
-        </p>
-      )}
-      {undated.length > 0 && (
-        <p className="muted" role="note">
-          {count(undated.length, "sale")} {undated.length === 1 ? "has no date: it is" : "have no date: they are"} in no
-          year and no total.
-        </p>
-      )}
+          </div>
+        )}
+        {unpriced > 0 && (
+          <p className="muted" role="note">
+            {count(unpriced, "sale")} {unpriced === 1 ? "has" : "have"} no price:{" "}
+            {unpriced === 1 ? "it counts as an item and adds" : "they count as items and add"} nothing to the total.
+          </p>
+        )}
+        {undated.length > 0 && (
+          <p className="muted" role="note">
+            {count(undated.length, "sale")} {undated.length === 1 ? "has no date: it is" : "have no date: they are"} in no
+            year and no total.
+          </p>
+        )}
 
-      {months.length > 0 && (
-        <table className="months" aria-label="Per month">
-          <thead>
-            <tr>
-              <th>Month</th>
-              <th>Items</th>
-              <th>Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {months.map(({ month, count, total_cents }) => (
-              <tr key={month}>
-                <td>{monthName(month)}</td>
-                <td>{count}</td>
-                <td>
-                  <div className="month-total">
-                    <span className="bar" aria-hidden="true">
-                      <span style={{ width: `${best > 0 ? (total_cents / best) * 100 : 0}%` }} />
-                    </span>
-                    <span>{formatEuros(total_cents)}</span>
-                  </div>
-                </td>
+        {months.length > 0 && (
+          <table className="months" aria-label="Per month">
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th>Items</th>
+                <th>Total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+            </thead>
+            <tbody>
+              {months.map(({ month, count, total_cents }) => (
+                <tr key={month}>
+                  <td>{monthName(month)}</td>
+                  <td>{count}</td>
+                  <td>
+                    <div className="month-total">
+                      <span className="bar" aria-hidden="true">
+                        <span style={{ width: `${best > 0 ? (total_cents / best) * 100 : 0}%` }} />
+                      </span>
+                      <span>{formatEuros(total_cents)}</span>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
 
-      {sales.length > 0 && <SaleList title={`Sold in ${year}`} sales={sales} onOpen={onOpen} />}
-      {undated.length > 0 && <SaleList title="No date" sales={undated} onOpen={onOpen} />}
+      </div>
+      <div>
+        {sales.length > 0 && <SaleList title={`Sold in ${year}`} sales={sales} onOpen={onOpen} />}
+        {undated.length > 0 && <SaleList title="No date" sales={undated} onOpen={onOpen} />}
+      </div>
     </>
   );
 }
@@ -178,16 +175,18 @@ function SaleList({ title, sales, onOpen }: { title: string; sales: SoldItem[]; 
           <li key={sale.id}>
             <Link href={productPath(sale.id)} data-product={sale.id} onFollow={() => onOpen(sale.id)}>
               <span className="thumb">
-                {sale.photo && (
+                {sale.photo ? (
                   <img src={photoUrl(sale.id, sale.photo, "thumb")} width={560} height={560} loading="lazy" alt="" />
+                ) : (
+                  <Icon name="photo" />
                 )}
               </span>
               <span className="about">
                 <span className="title">{sale.title || "Untitled"}</span>
                 <span className="details">
                   <span>{sale.date ? formatDay(sale.date) : "Date: not recorded"}</span>
-                  <span>{sale.platform ? SALE_PLATFORM_LABELS[sale.platform] : "Platform: not recorded"}</span>
-                  <span>Sold by: {sale.sold_by ?? "not recorded"}</span>
+                  {sale.platform && <span>{SALE_PLATFORM_LABELS[sale.platform]}</span>}
+                  {sale.sold_by && <span>Sold by {sale.sold_by}</span>}
                 </span>
               </span>
               <span className={sale.price_cents === null ? "price muted" : "price"}>

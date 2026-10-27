@@ -21,11 +21,11 @@ import { SettingsScreen } from "./screens/Settings";
 import type { DeletionState } from "./types";
 
 const NAVIGATION = [
-  { path: "/", label: "All products" },
-  { path: "/sales", label: "Sales" },
-  { path: "/guide", label: "How it works" },
-  { path: "/settings", label: "Settings" },
-];
+  { path: "/", label: "Products", icon: "grid" },
+  { path: "/sales", label: "Sales", icon: "chart" },
+  { path: "/guide", label: "How it works", icon: "help" },
+  { path: "/settings", label: "Settings", icon: "settings" },
+] as const;
 
 export function App() {
   const place = usePlace();
@@ -109,8 +109,9 @@ export function App() {
           Listly
         </Link>
         <nav aria-label="Main">
-          {NAVIGATION.map(({ path, label }) => (
+          {NAVIGATION.map(({ path, label, icon }) => (
             <Link key={path} href={path} aria-current={path === place.path ? "page" : undefined}>
+              <Icon name={icon} />
               {label}
             </Link>
           ))}
@@ -148,11 +149,10 @@ export function App() {
           />
         )}
 
-        {route.screen === "settings" && <SettingsScreen onBack={back} />}
+        {route.screen === "settings" && <SettingsScreen />}
 
         {route.screen === "guide" && (
           <GuideScreen
-            onBack={back}
             onReplay={() => {
               forgetOnboarding();
               setWalkthrough(true);

@@ -11,6 +11,7 @@ import { PriceTag } from "../components/PriceTag";
 import { SearchField } from "../components/SearchField";
 import { GridSkeleton } from "../components/Skeleton";
 import { ListingStatusPill, ProductStatusPill } from "../components/StatusPill";
+import { currentPrice } from "../money";
 import { useOnReturn, useScrollWhenReady, useTitle } from "../hooks";
 import { listPath, readQuery, search, sorted, SORTS, type ListQuery, type Sort } from "../list-query";
 import { navigate, usePlace } from "../router";
@@ -66,7 +67,7 @@ export function List({ onOpen }: ListProps) {
       <div className="page-head">
         <h1 tabIndex={-1}>Products</h1>
         {products && products.length > 0 && (
-          <p className="muted count" aria-live="polite">
+          <p className="visually-hidden" aria-live="polite">
             {shown.length === products.length ? products.length : `${shown.length} of ${products.length}`}
           </p>
         )}
@@ -148,9 +149,9 @@ interface CardProps {
 
 function Card({ product, eager, moving, onOpen }: CardProps) {
   const [failed, setFailed] = useState(false);
-  const { id, title, status, price_cents, brand, size, claim, listings, photos } = product;
+  const { id, title, status, brand, size, claim, listings, photos } = product;
   const photo = photos[0];
-  const details = [brand, size].filter(Boolean).join(" · ");
+  const details = [brand, size].filter(Boolean);
   const over = status === "sold" || status === "discarded" || status === "archived";
 
   return (
@@ -173,10 +174,16 @@ function Card({ product, eager, moving, onOpen }: CardProps) {
           </span>
         )}
       </div>
-      <PriceTag cents={price_cents} />
+      <PriceTag cents={currentPrice(product)} />
       <div className="body">
         <div className="title">{title || "Untitled"}</div>
-        {details && <div className="details">{details}</div>}
+        {details.length > 0 && (
+          <div className="details">
+            {details.map((detail) => (
+              <span key={detail}>{detail}</span>
+            ))}
+          </div>
+        )}
         <div className="meta">
           <ProductStatusPill status={status} />
           {claim ? (

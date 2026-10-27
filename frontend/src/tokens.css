@@ -26,6 +26,9 @@
 
   --control: 44px;
 
+  /* Beside the content. */
+  --side: max(24px, calc((100vw - 1320px) * 0.375));
+
   --fast: 120ms;
   --normal: 180ms;
   --slow: 240ms;

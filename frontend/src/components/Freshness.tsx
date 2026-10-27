@@ -31,11 +31,11 @@ export function Freshness({ refreshing, error, readAt, onRefresh }: FreshnessPro
 
   return (
     <div className="freshness">
-      <span>{refreshing ? "Updating" : error ? "May be out of date" : readAt !== null && `Read ${when(readAt)}`}</span>
+      <span>{refreshing ? "Updating" : error && "May be out of date"}</span>
       <span className="visually-hidden" aria-live="polite">
         {result}
       </span>
-      <Tooltip text="Refresh">
+      <Tooltip text={readAt === null ? "Refresh" : `Refresh, read ${when(readAt)}`}>
         <button
           className="icon-button"
           aria-label="Refresh"

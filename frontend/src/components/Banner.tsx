@@ -31,6 +31,7 @@ export function Banner({ message, onDismiss, autoDismissMs = 4000, floating = fa
   const isError = message.kind === "err";
   const banner = (
     <div className={isError ? "banner error" : "banner success-msg"} role={isError ? "alert" : "status"}>
+      {!isError && <Icon name="check" />}
       <span>{message.text}</span>
       {isError && onDismiss && (
         <button className="icon-button" aria-label="Dismiss" onClick={onDismiss}>

@@ -31,7 +31,7 @@ import { SoldDialog } from "../components/SoldDialog";
 import { ProductStatusPill } from "../components/StatusPill";
 import { formatDay, saleDay } from "../dates";
 import { useOnReturn, useTitle, useUnsaved } from "../hooks";
-import { formatEuros } from "../money";
+import { currentPrice, formatEuros } from "../money";
 import { nextStep, type Step } from "../next-step";
 import { pendingSaves, track } from "../pending";
 import {
@@ -423,6 +423,9 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
   const publishingHere = product.publishing !== null && product.publishing.state !== "error";
 
   const step = nextStep(product);
+  const canPublish = product.status !== "sold" && product.status !== "discarded";
+  const publishable =
+    canPublish && !product.listings.every(({ status }) => status === "published" || status === "check");
 
   const prepare = (
     <button className={step === "text" ? "primary" : undefined} onClick={openPanel} disabled={isBusy}>
@@ -462,7 +465,7 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
       <div className="product-side">
         <section className="panel summary" aria-label="Status" tabIndex={-1}>
           <div className="summary-head">
-            <PriceTag cents={product.price_cents} />
+            <PriceTag cents={currentPrice(product)} />
             <ProductStatusPill status={product.status} />
           </div>
 
@@ -516,15 +519,21 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
               platform={platform}
               listing={product.listings.find((listing) => listing.platform === platform)}
               progress={product.publishing?.platform === platform ? product.publishing : null}
-              canPublish={product.status !== "sold" && product.status !== "discarded"}
+              canPublish={canPublish}
               disabled={isBusy || product.claim !== null}
-              suggested={step === "publish"}
-              stopBeforeSubmit={stopBeforeSubmit}
+              suggested={step === "publish" && platform === "kleinanzeigen"}
               onPublish={() => publish(platform)}
               onConfirm={(online) => changeListing(() => confirmListing(id, platform, online))}
               onTakenDown={() => changeListing(() => markTakenDown(id, platform))}
             />
           ))}
+          {publishable && stopBeforeSubmit !== null && (
+            <p className="muted platforms-note">
+              {stopBeforeSubmit
+                ? "Listly fills in the form, you check it and submit it"
+                : "Listly fills in the form and submits it"}
+            </p>
+          )}
         </div>
       </div>
 
@@ -536,7 +545,7 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
           </div>
           <TextArea
             {...field("notes")}
-            hint="(they go into the prompt: size, marks, history, anything the photos do not show)"
+            hint="(anything the photos do not show)"
             rows={2}
           />
 
@@ -668,20 +677,12 @@ function TakeDownReminder({ product }: { product: Product }) {
   if (online.length === 0) return null;
   return (
     <div className="reminder" role="note" aria-label="Take the listing down">
-      <strong>Take the listing down.</strong> Listly does not do it. Remove it yourself, then say so below:
+      <strong>Take the listing down.</strong> Remove it on the platform, then press Taken down.
       <ul>
-        {online.map(({ platform, status, external_url: url }) => (
+        {online.map(({ platform, status }) => (
           <li key={platform}>
             {PLATFORM_LABELS[platform]}
             {status === "check" && " (it may be online, look first)"}
-            {url && /^https?:\/\//i.test(url) && (
-              <>
-                {": "}
-                <a className="link-out" href={url} target="_blank" rel="noreferrer">
-                  {url}
-                </a>
-              </>
-            )}
           </li>
         ))}
       </ul>

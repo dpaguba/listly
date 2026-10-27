@@ -63,7 +63,6 @@ export function SalesSkeleton() {
     <Loading>
       <div className="totals">
         <Bone className="total-line" />
-        <Bone className="total-line small" />
       </div>
       <Bone className="block tall" />
       <ul className="sales-list">

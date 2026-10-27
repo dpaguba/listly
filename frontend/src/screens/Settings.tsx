@@ -15,7 +15,7 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: "light", label: "Light" },
 ];
 
-export function SettingsScreen({ onBack }: { onBack: () => void }) {
+export function SettingsScreen() {
   const [settings, setSettings] = useState<Settings | null>(null);
   /** The same as `settings`, but readable while a save is running. */
   const shown = useRef<Settings | null>(null);
@@ -109,7 +109,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
 
   if (!settings) {
     return (
-      <div className="narrow">
+      <div className="wide">
         <div className="page-head">
           <h1 tabIndex={-1}>Settings</h1>
         </div>
@@ -126,10 +126,9 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <div className="narrow settings">
+    <div className="wide settings">
       <div className="page-head">
         <h1 tabIndex={-1}>Settings</h1>
-        <button onClick={onBack}>Back</button>
       </div>
 
       <Banner floating message={message} onDismiss={() => setMessage(null)} />
@@ -187,9 +186,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       <section className="panel" aria-labelledby="sessions">
         <h2 id="sessions">Platform sessions</h2>
         <p className="muted">
-          Listly posts through a Chrome window of its own. You sign in by hand once per platform,
-          password, two-factor and captcha included, and the session stays on this computer. Refreshing
-          the categories takes about a minute, and a browser window is open meanwhile.
+          Sign in once per platform, in the Chrome window that Listly opens. The session stays on this computer.
+          Refreshing the categories takes about a minute.
         </p>
 
         {PLATFORMS.map((platform) => (
@@ -213,8 +211,8 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       <section className="panel danger-zone" aria-labelledby="delete-all">
         <h2 id="delete-all">Delete all Kleinanzeigen ads</h2>
         <p className="muted">
-          Clears the whole shared account, also of ads that were not created with Listly. First you see the full list,
-          and nothing is deleted before you type the number of ads. Products, texts and photos stay in Listly.
+          Clears the whole shared account, also of ads that were not created with Listly. You see the full list and
+          confirm it first. Products, texts and photos stay in Listly.
         </p>
         <button className="danger" onClick={showAds} disabled={atWork}>
           Show all ads

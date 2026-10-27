@@ -113,15 +113,15 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
         <Icon name="photo" />
         {photos.length === 0 ? (
           <span>
-            <strong>Drop photos here</strong>
-            <span>or click to choose them, up to {MAX_PHOTOS}</span>
+            <strong>Add photos</strong>
+            <span>Choose or drop up to {MAX_PHOTOS}</span>
           </span>
         ) : (
           <span>
             <strong>
               {photos.length} {photos.length === 1 ? "photo" : "photos"} ready
             </strong>
-            <span>Click or drop to add more</span>
+            <span>Choose or drop more</span>
           </span>
         )}
       </button>
@@ -154,7 +154,7 @@ export function NewProduct({ onCreated, onCancel }: NewProductProps) {
 
       <TextArea
         label="Notes for Claude"
-        hint="(optional: anything the photos do not show, like the size, where a stain is, when you bought it)"
+        hint="(optional)"
         rows={3}
         placeholder="For example: size L, bought in Berlin in 2022, small stain on the left sleeve, original"
         value={notes}
