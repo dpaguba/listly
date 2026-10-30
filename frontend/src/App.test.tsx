@@ -396,16 +396,16 @@ describe("what was read before", () => {
     expect(screen.getByLabelText("Title")).toHaveValue("Lampe");
 
     api.listProducts.mockReturnValueOnce(new Promise(() => {}));
-    await userEvent.click(screen.getByRole("link", { name: "All products" }));
+    await userEvent.click(screen.getByRole("link", { name: "Products" }));
     expect(screen.getByText("Lampe")).toBeInTheDocument();
   });
 
   it("marks the screen that is open in the navigation", async () => {
     render(<App />);
-    expect(screen.getByRole("link", { name: "All products" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Products" })).toHaveAttribute("aria-current", "page");
     await userEvent.click(screen.getByRole("link", { name: "Sales" }));
     expect(screen.getByRole("link", { name: "Sales" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "All products" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "Products" })).not.toHaveAttribute("aria-current");
   });
 });
 
@@ -439,7 +439,7 @@ describe("input that is not saved", () => {
     render(<App />);
     await follow("Settings");
     await userEvent.type(await screen.findByLabelText("City"), "Berlin");
-    await follow("All products");
+    await follow("Products");
     await act(async () => save.fail(new Error("disk full")));
 
     await asked();
@@ -454,7 +454,7 @@ describe("input that is not saved", () => {
     render(<App />);
     await follow("Settings");
     await userEvent.type(await screen.findByLabelText("City"), "Berlin");
-    await follow("All products");
+    await follow("Products");
     await act(async () =>
       save.succeed({ settings: { ...SETTINGS, seller_city: "Berlin" }, warning: null, damaged: false }),
     );
@@ -469,7 +469,7 @@ describe("input that is not saved", () => {
     await follow("New product");
     await choosePhoto();
     await click("Create product");
-    await follow("All products");
+    await follow("Products");
     await act(async () => creation.fail(new Error("Could not reach Notion.")));
 
     await asked();
@@ -486,7 +486,7 @@ describe("input that is not saved", () => {
     await click("Create product");
     await screen.findByRole("heading", { name: "Lamp" });
     expect(asksBeforeClosing()).toBe(false);
-    await follow("All products");
+    await follow("Products");
     expect(listShown()).toBe(true);
     expect(question()).not.toBeInTheDocument();
   });
@@ -502,7 +502,7 @@ describe("input that is not saved", () => {
     await choosePhoto();
     expect(asksBeforeClosing()).toBe(true);
 
-    await follow("All products");
+    await follow("Products");
     await answer("Stay");
     expect(listShown()).toBe(false);
     expect(screen.getByAltText("a.jpg")).toBeInTheDocument();
@@ -532,13 +532,13 @@ describe("the first run", () => {
     render(<App />);
 
     expect(await screen.findByRole("dialog", { name: /how listly works/i })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "All products" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Products" })).not.toBeInTheDocument();
   });
 
   it("does not open with it once it has been seen", async () => {
     render(<App />);
 
-    await waitFor(() => expect(screen.getByRole("link", { name: "All products" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("link", { name: "Products" })).toBeInTheDocument());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -550,7 +550,7 @@ describe("the first run", () => {
     await user.click(await screen.findByRole("button", { name: "Skip" }));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "All products" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Products" })).toBeInTheDocument();
   });
 });
 

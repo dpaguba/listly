@@ -175,7 +175,7 @@ describe("the product list", () => {
     await userEvent.click(filter(/^Published/));
     expect(shown()).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Show all products" }));
-    expect(shown()).toEqual(["Lampe", "Air Jordan"]);
+    expect(shown()).toEqual(["Air Jordan", "Lampe"]);
     expect(api.listProducts).not.toHaveBeenCalled();
   });
 
@@ -603,7 +603,8 @@ describe("how old the product is", () => {
     openRemembered();
     expect(age()).toBe("Updating");
     await act(async () => answer());
-    expect(age()).toMatch(/^Read at \d\d:\d\d$/);
+    expect(age()).toBe("");
+    expect(screen.getByText(/^Refresh, read at \d\d:\d\d$/)).toBeInTheDocument();
     stored = product({ brand: "Nike" });
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(screen.getByLabelText("Brand")).toHaveValue("Nike"));
@@ -612,7 +613,7 @@ describe("how old the product is", () => {
   it("is read out after the button was pressed, and not after an update behind the scenes", async () => {
     openRemembered();
     const result = () => document.querySelector(".freshness [aria-live]")!.textContent;
-    await waitFor(() => expect(age()).toMatch(/^Read at/));
+    await waitFor(() => expect(age()).toBe(""));
     expect(result()).toBe("");
     const refresh = () => userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await refresh();
@@ -621,7 +622,7 @@ describe("how old the product is", () => {
     await refresh();
     await waitFor(() => expect(result()).toBe("Could not refresh."));
     changeElsewhere("p1");
-    await waitFor(() => expect(age()).toMatch(/^Read at/));
+    await waitFor(() => expect(age()).toBe(""));
     expect(result()).toBe("");
   });
 
@@ -632,7 +633,7 @@ describe("how old the product is", () => {
     expect(age()).toBe("May be out of date");
     expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(age()).toMatch(/^Read at/));
+    await waitFor(() => expect(age()).toBe(""));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -662,7 +663,7 @@ describe("publishing", () => {
   ])("says which way it goes when stopping is %s", async (stop_before_submit, hint) => {
     api.readSettings.mockResolvedValue({ settings: { ...SETTINGS, stop_before_submit }, warning: null, damaged: false });
     openProduct();
-    expect(await block("Vinted").findByText(hint)).toBeInTheDocument();
+    expect(await screen.findByText(hint)).toBeInTheDocument();
     expect(block("Vinted").getAllByRole("button")).toHaveLength(1);
   });
 
@@ -753,7 +754,7 @@ describe("publishing", () => {
 describe("the settings", () => {
   it("shows the warning about a damaged file until something is saved", async () => {
     api.readSettings.mockResolvedValue({ settings: SETTINGS, warning: "The settings file is damaged", damaged: true });
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
     expect(await screen.findByRole("alert")).toHaveTextContent("The settings file is damaged");
 
     await userEvent.click(screen.getByLabelText("City"));
@@ -767,7 +768,7 @@ describe("the settings", () => {
   });
 
   it("switches the two publishing options, both off at first", async () => {
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
     const stop = await screen.findByRole("checkbox", { name: /stop before submitting/i });
     const direct = screen.getByRole("checkbox", { name: /^Offer Direkt kaufen/ });
     expect(stop).not.toBeChecked();
@@ -779,7 +780,7 @@ describe("the settings", () => {
   });
 
   it("shows no warning on a first start and no currency", async () => {
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
     await screen.findByLabelText("City");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/currency/i)).not.toBeInTheDocument();
@@ -791,7 +792,7 @@ describe("the settings", () => {
       (settings: Settings) =>
         new Promise((resolve) => (finish = () => resolve({ settings, warning: null, damaged: false }))),
     );
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
     const direct = await screen.findByRole("checkbox", { name: /^Offer Direkt kaufen/ });
     await userEvent.click(direct);
     await userEvent.click(direct);
@@ -803,7 +804,7 @@ describe("the settings", () => {
 
   it("keeps the text after a failed save", async () => {
     api.writeSettings.mockRejectedValue(new Error("disk full"));
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
     const city = await screen.findByLabelText("City");
     await userEvent.type(city, "Berlin");
     await userEvent.tab();
@@ -820,7 +821,7 @@ describe("the settings", () => {
   it("keeps the later saves when one in the queue fails, and says so", async () => {
     let fail!: () => void;
     api.writeSettings.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = () => reject(new Error("disk full")))));
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
     const direct = await screen.findByRole("checkbox", { name: /^Offer Direkt kaufen/ });
     const stop = screen.getByRole("checkbox", { name: /stop before submitting/i });
     await userEvent.click(direct);
@@ -844,7 +845,7 @@ describe("the settings", () => {
           new Promise((resolve) => (finish = () => resolve({ settings, warning: null, damaged: false }))),
       )
       .mockRejectedValueOnce(new Error("disk full"));
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
     await userEvent.click(await screen.findByRole("checkbox", { name: /^Offer Direkt kaufen/ }));
     const stop = screen.getByRole("checkbox", { name: /stop before submitting/i });
     await userEvent.click(stop);
@@ -859,7 +860,7 @@ describe("the settings", () => {
       within((await screen.findByRole("heading", { name: platform })).closest<HTMLElement>(".platform-block")!);
 
     it("opens the sign-in page and saves the session", async () => {
-      render(<SettingsScreen onBack={vi.fn()} />);
+      render(<SettingsScreen />);
       const vinted = await block("Vinted");
       await userEvent.click(vinted.getByRole("button", { name: "Open the sign-in page" }));
       expect(api.openSignIn).toHaveBeenCalledWith("vinted");
@@ -871,7 +872,7 @@ describe("the settings", () => {
 
     it("says why that is not possible now", async () => {
       api.openSignIn.mockRejectedValue(new Error("Listly is still publishing a product."));
-      render(<SettingsScreen onBack={vi.fn()} />);
+      render(<SettingsScreen />);
       await userEvent.click((await block("Kleinanzeigen")).getByRole("button", { name: "Open the sign-in page" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("still publishing");
     });
@@ -879,7 +880,7 @@ describe("the settings", () => {
     it("refreshes the categories and says how many there are", async () => {
       let finish!: () => void;
       api.refreshCategories.mockReturnValue(new Promise((resolve) => (finish = () => resolve({ count: 3368 }))));
-      render(<SettingsScreen onBack={vi.fn()} />);
+      render(<SettingsScreen />);
       const refresh = (await block("Kleinanzeigen")).getByRole("button", { name: "Refresh categories" });
       await userEvent.click(refresh);
       expect(refresh).toBeDisabled();
@@ -890,7 +891,7 @@ describe("the settings", () => {
   });
 
   it("asks for the list of all Kleinanzeigen ads, and says why that is refused", async () => {
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
     const show = await screen.findByRole("button", { name: "Show all ads" });
     await userEvent.click(show);
     expect(api.loadAccountAds).toHaveBeenCalledOnce();
@@ -905,7 +906,7 @@ describe("the settings", () => {
     api.writeSettings.mockImplementationOnce(
       (settings: Settings) => new Promise((resolve) => (finish = () => resolve({ settings, warning: null, damaged: false }))),
     );
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
     await userEvent.type(await screen.findByLabelText(/postal code/i), "10115");
     await userEvent.tab();
     await userEvent.type(screen.getByLabelText("City"), "Dort");
@@ -917,7 +918,7 @@ describe("the settings", () => {
 describe("the appearance setting", () => {
   it("marks the theme the app is in", async () => {
     document.documentElement.dataset.theme = "dark";
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
 
     const dark = await screen.findByRole("button", { name: "Dark" });
     expect(dark).toHaveAttribute("aria-pressed", "true");
@@ -930,7 +931,7 @@ describe("the appearance setting", () => {
   it("switches the document over and remembers the choice", async () => {
     const user = userEvent.setup();
     document.documentElement.dataset.theme = "dark";
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
 
     await user.click(await screen.findByRole("button", { name: "Light" }));
 
@@ -945,7 +946,7 @@ describe("the appearance setting", () => {
   it("switches back again", async () => {
     const user = userEvent.setup();
     document.documentElement.dataset.theme = "dark";
-    render(<SettingsScreen onBack={vi.fn()} />);
+    render(<SettingsScreen />);
 
     await user.click(await screen.findByRole("button", { name: "Light" }));
     await user.click(screen.getByRole("button", { name: "Dark" }));
@@ -988,7 +989,10 @@ describe("selling", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(reminder()).toHaveTextContent("Kleinanzeigen");
     expect(reminder()).not.toHaveTextContent("Vinted");
-    expect(within(reminder()!).getByRole("link")).toHaveAttribute("href", "https://www.kleinanzeigen.de/s-anzeige/1");
+    expect(screen.getByRole("link", { name: "Open the listing" })).toHaveAttribute(
+      "href",
+      "https://www.kleinanzeigen.de/s-anzeige/1",
+    );
     expect(hasUnsaved()).toBe(false);
   });
 
@@ -1116,7 +1120,7 @@ describe("what comes next", () => {
 
   it.each<[string, Product, string[]]>([
     ["a draft", product({ status: "draft" }), ["Prepare for claude.ai"]],
-    ["a ready product", product(), ["Publish", "Publish"]],
+    ["a ready product", product(), ["Publish"]],
     ["a published one", { ...withListing({ status: "published" }), status: "published" }, ["Sold"]],
     ["one that may be online", withListing({ status: "check" }), []],
     ["a sold one", product({ status: "sold" }), []],

@@ -178,7 +178,7 @@ describe("PlatformBlock", () => {
 
   it("opens the published listing in a new tab", () => {
     render(<PlatformBlock {...props} listing={listing} />);
-    const link = screen.getByRole("link", { name: "https://www.vinted.de/items/1" });
+    const link = screen.getByRole("link", { name: "Open the listing" });
     expect(link).toHaveAttribute("href", "https://www.vinted.de/items/1");
     expect(link).toHaveAttribute("target", "_blank");
   });

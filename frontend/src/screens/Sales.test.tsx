@@ -102,8 +102,7 @@ describe("the sales screen", () => {
     );
     open();
     const sale = await screen.findByRole("link", { name: /Lamp/ });
-    expect(sale).toHaveTextContent("Platform: not recorded");
-    expect(sale).toHaveTextContent("Sold by: not recorded");
+    expect(sale).not.toHaveTextContent("Sold by");
     expect(sale).toHaveTextContent("Price: not recorded");
     expect(screen.getByRole("heading", { name: "No date" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Chair/ })).toBeInTheDocument();
@@ -136,7 +135,7 @@ describe("the sales screen", () => {
     open();
     await screen.findByText("19,50 €");
     const age = () => document.querySelector(".freshness > span")!.textContent;
-    await vi.waitFor(() => expect(age()).toMatch(/^Read at/));
+    await vi.waitFor(() => expect(age()).toBe(""));
     api.readSales.mockRejectedValueOnce(new Error("Could not reach Notion."));
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("may be out of date");
