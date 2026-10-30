@@ -136,7 +136,7 @@ On the first start Listly shows a short introduction: go through it or press **S
 
 The first page shows all products. Choose a status, type a title or brand, or change the order. Every page has its own address, so the browser's Back button, bookmarks and links in a new tab work.
 
-What you see is shown at once and brought up to date in the background: at the top right stands **Updating**, then when it was read. A change made on the other computer appears when you open a page, come back to the window or press the round arrow there. **May be out of date** means that the last try to read Notion failed.
+What you see is shown at once and brought up to date in the background: at the top right stands **Updating** meanwhile. Point at the round arrow there to see when it was read. A change made on the other computer appears when you open a page, come back to the window or press that arrow. **May be out of date** means that the last try to read Notion failed.
 
 **New product**
 
@@ -249,4 +249,4 @@ If the connection breaks, wait a minute and run `--write` again. Products that a
 | `npm` is not recognized, or `command not found` | Install Node.js, then close the terminal and GitHub Desktop and open them again. |
 | Windows: `running scripts is disabled on this system` | Use Command Prompt instead of PowerShell. In GitHub Desktop, choose it under **File**, **Options**, **Integrations**. |
 
-For developers: [docs/development.md](docs/development.md).
+For developers: [docs/development.md](docs/development.md). First run and fixes on Windows: [docs/windows.md](docs/windows.md).
