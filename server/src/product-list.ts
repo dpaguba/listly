@@ -5,6 +5,8 @@ import { byNewest, type Product, type ProductStore } from "./model.js";
 
 /** Only the first look at a page may be this old. The page asks for a fresh list right away. */
 const MAX_AGE_MS = 5 * 60_000;
+/** For how long the list of Notion may lag behind a write or a read of a single product. */
+const LAG_MS = 60_000;
 
 export interface ProductList {
   /** Newest first. With `fresh` as it is in Notion now: a read that is running already may have missed
@@ -23,40 +25,42 @@ export function createProductList(source: ProductStore, now: () => number = () =
   let moment = 0;
   /** When the read of the newest list began. What was read before is older than that list. */
   let listedAt = 0;
-  /** What was learned about single products since the last list, null when it was deleted. A read counts
-   * from its beginning, as it may have missed all that came later. A write counts from its end. */
-  const learned = new Map<string, { at: number; product: Product | null }>();
+  /** What was learned about single products lately: null when it was deleted, undefined when only a list
+   * can tell. A read counts from its beginning, as it may have missed all that came later. A write counts
+   * from its end. */
+  const learned = new Map<string, { at: number; time: number; product: Product | null | undefined }>();
 
   function learn(id: string, product: Product | null, at: number): void {
-    learned.set(id, { at, product });
+    learned.set(id, { at, time: now(), product });
     if (product) kept?.products.set(id, product);
     else kept?.products.delete(id);
   }
 
   const learnedSince = (id: string, began: number) => (learned.get(id)?.at ?? 0) > began;
 
-  /** The next read has to begin anew, also when one is running. */
-  function forget(): void {
+  /** Nobody knows what Notion has now. The next read has to begin anew, also when one is running. */
+  function doubt(id: string | null): void {
     kept = null;
     running = null;
+    if (id) learned.set(id, { at: ++moment, time: now(), product: undefined });
   }
 
   function readAll(): Promise<Product[]> {
     const began = ++moment;
+    const beganTime = now();
     const reading: Promise<Product[]> = source.list().then(
       (listed) => {
         // A write failed meanwhile, or two overlapped: this list may be from before them.
         if (running !== reading) return read();
         const products = new Map(listed.map((product) => [product.id, product]));
-        for (const [id, { at, product }] of learned) {
-          if (at < began) continue;
-          if (product) products.set(id, product);
-          else products.delete(id);
+        for (const [id, { time, product }] of learned) {
+          if (beganTime - time > LAG_MS) learned.delete(id);
+          else if (product === null) products.delete(id);
+          else if (product && !isNewer(products.get(id), product)) products.set(id, product);
         }
         running = null;
         kept = { products, readAt: now() };
         listedAt = began;
-        for (const [id, { at }] of learned) if (at < began) learned.delete(id);
         return newestFirst(products);
       },
       (error) => {
@@ -85,14 +89,14 @@ export function createProductList(source: ProductStore, now: () => number = () =
       answer = await call();
     } catch (error) {
       // It may have been saved all the same.
-      forget();
+      doubt(id);
       throw error;
     }
     const product = resultOf(answer);
     const changed = id ?? product!.id;
     // Two answers about one product at the same time do not tell which one Notion has now.
-    if (learnedSince(changed, began)) forget();
-    learn(changed, product, ++moment);
+    if (learnedSince(changed, began)) doubt(changed);
+    else learn(changed, product, ++moment);
     return answer;
   }
 
@@ -120,6 +124,11 @@ export function createProductList(source: ProductStore, now: () => number = () =
       trash: (id) => write(() => source.trash(id), id, () => null),
     },
   };
+}
+
+/** Notion cuts edit times to the minute, so the same time does not make the listed one newer. */
+function isNewer(listed: Product | undefined, known: Product): boolean {
+  return listed !== undefined && listed.updated_at > known.updated_at;
 }
 
 function newestFirst(products: Map<string, Product>): Product[] {
