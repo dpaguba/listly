@@ -208,6 +208,67 @@ describe("own writes", () => {
   });
 });
 
+describe("a list of Notion that lags behind", () => {
+  const minute = (at: number) => `2026-12-24T10:0${at}:00.000Z`;
+
+  /** The list answers with what is stored now, however much is written after this. */
+  async function lagging() {
+    const kept = setup();
+    const { source, list } = kept;
+    source.trash = (async (id: string) => void source.products.delete(id)) as never;
+    source.afterWrite = () => (source.row("p1").updated_at = minute(1));
+    const old = structuredClone(await source.list());
+    list.mockImplementation(async () => structuredClone(old));
+    return { ...kept, catchUp: () => list.mockImplementation(async () => structuredClone([...source.products.values()])) };
+  }
+
+  it("does not undo a write, not even one of the same minute", async () => {
+    const { products, store, source } = await lagging();
+    source.row("p1").updated_at = minute(1);
+    await store.patch("p1", { title: "Lampe" });
+    expect(titles(await products.read({ fresh: true }))).toEqual(["Chair", "Lampe"]);
+    expect(titles(await products.read({ fresh: true }))).toEqual(["Chair", "Lampe"]);
+  });
+
+  it("neither hides a new product nor brings a deleted one back", async () => {
+    const { products, store, source } = await lagging();
+    source.create = (async () => makeProduct({ id: "p3", title: "New", created_at: "2026-12-03T10:00:00.000Z" })) as never;
+    await store.create({ notes: null, photos: [] });
+    await store.trash("p1");
+    expect(titles(await products.read({ fresh: true }))).toEqual(["New", "Chair"]);
+  });
+
+  it("gives way to a newer change of the other person at once", async () => {
+    const { products, store, source, catchUp } = await lagging();
+    await store.patch("p1", { title: "Lampe" });
+    Object.assign(source.row("p1"), { title: "From the other computer", updated_at: minute(2) });
+    catchUp();
+    expect(titles(await products.read({ fresh: true }))).toContain("From the other computer");
+  });
+
+  it("is believed again a minute after the write", async () => {
+    const { products, store, source, catchUp, wait } = await lagging();
+    await store.patch("p1", { title: "Lampe" });
+    await store.patch("p2", { title: "Stuhl" });
+    source.row("p1").title = "From the other computer in the same minute";
+    source.products.delete("p2");
+    catchUp();
+    wait(60_001);
+    expect(titles(await products.read({ fresh: true }))).toEqual(["From the other computer in the same minute"]);
+  });
+
+  it("is believed about a product whose last write failed, as that may have been saved", async () => {
+    const { products, store, source, catchUp } = await lagging();
+    await store.patch("p1", { title: "Lampe" });
+    source.afterWrite = () => {
+      throw new Error("the connection broke");
+    };
+    await expect(store.patch("p1", { title: "Leuchte" })).rejects.toThrow("the connection broke");
+    catchUp();
+    expect(titles(await products.read({ fresh: true }))).toContain("Leuchte");
+  });
+});
+
 describe("decisions", () => {
   it("get every product and every list from Notion itself", async () => {
     const { products, store, source, list, get } = setup();
