@@ -14,6 +14,11 @@ const systemClock: Clock = {
 const LIMIT = 180;
 const WINDOW_MS = 60_000;
 const MAX_ATTEMPTS = 5;
+/** Notion did not process the call, so repeating it is safe. */
+const LIMITED = [429, 529];
+/** Notion may have processed the call, so only a read is repeated. */
+const BROKEN = [500, 502, 503, 504];
+const FIRST_RETRY_MS = 1000;
 
 interface Start {
   at: number;
@@ -28,39 +33,53 @@ export class RequestQueue {
 
   constructor(private readonly clock: Clock = systemClock) {}
 
-  /** Repeats the call after a 429. Other errors go to the caller. */
+  /** Repeats the call only when Notion turned it away. Other errors go to the caller. */
   run<T>(call: () => Promise<T>): Promise<T> {
-    return this.repeatWhenLimited(async () => {
-      await this.reserve(1);
-      return call();
-    });
+    return this.repeat(() => this.start(call));
+  }
+
+  /** The same for a call that changes nothing, which is repeated after a server error too. */
+  read<T>(call: () => Promise<T>): Promise<T> {
+    return this.repeat(() => this.start(call), () => true);
   }
 
   /** Runs `write` with the result of `read` and never waits between the two. Whenever `write`
-   * cannot go out at once or gets a 429, it starts over from `read`. */
+   * cannot go out at once or is turned away, it starts over from `read`. */
   runPair<A, B>(read: () => Promise<A>, write: (result: A) => Promise<B>): Promise<B> {
-    return this.repeatWhenLimited(async () => {
+    let writing = false;
+    const attempt = async () => {
       for (;;) {
+        writing = false;
         const [, writeStart] = await this.reserve(2);
         const result = await read();
         const now = this.clock.now();
-        // Another call got a 429 in the meantime, so nothing may start now.
+        // Another call was turned away in the meantime, so nothing may start now.
         if (now < this.pausedUntil) continue;
         // The slot was reserved before the read, but the window counts from the real start.
         writeStart!.at = now;
+        writing = true;
         return write(result);
       }
-    });
+    };
+    return this.repeat(attempt, () => !writing);
   }
 
-  /** A 429 means Notion did not process the call, so repeating it is safe. */
-  private async repeatWhenLimited<T>(attempt: () => Promise<T>): Promise<T> {
+  private async start<T>(call: () => Promise<T>): Promise<T> {
+    await this.reserve(1);
+    return call();
+  }
+
+  private async repeat<T>(attempt: () => Promise<T>, failedReading = () => false): Promise<T> {
     for (let count = 1; ; count++) {
       try {
         return await attempt();
       } catch (error) {
-        if (!isHTTPResponseError(error) || error.status !== 429 || count === MAX_ATTEMPTS) throw error;
-        this.pausedUntil = Math.max(this.pausedUntil, this.clock.now() + retryAfterMs(error.headers));
+        if (!isHTTPResponseError(error) || count === MAX_ATTEMPTS) throw error;
+        if (LIMITED.includes(error.status)) {
+          this.pausedUntil = Math.max(this.pausedUntil, this.clock.now() + retryAfterMs(error.headers));
+        } else if (BROKEN.includes(error.status) && failedReading()) {
+          await this.clock.sleep(FIRST_RETRY_MS * 2 ** (count - 1));
+        } else throw error;
       }
     }
   }

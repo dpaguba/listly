@@ -52,7 +52,7 @@ export class NotionStore implements ProductStore {
     let cursor: string | undefined;
     do {
       const start_cursor = cursor;
-      const response = await this.queue.run(() =>
+      const response = await this.queue.read(() =>
         this.api.dataSources.query({ data_source_id: this.dataSourceId, page_size: 100, start_cursor }),
       );
       if (response.request_status?.type === "incomplete") {
@@ -137,7 +137,7 @@ export class NotionStore implements ProductStore {
   }
 
   private async retrieve(id: string): Promise<PageObjectResponse> {
-    return fullPage(await this.queue.run(() => this.api.pages.retrieve({ page_id: id })));
+    return fullPage(await this.queue.read(() => this.api.pages.retrieve({ page_id: id })));
   }
 
   private async update(id: string, properties: Properties): Promise<Product> {

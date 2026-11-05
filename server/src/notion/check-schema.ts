@@ -11,7 +11,7 @@ export async function checkSchema(options: {
   queue: RequestQueue;
 }): Promise<void> {
   const { properties } = await options.queue
-    .run(() => options.api.dataSources.retrieve({ data_source_id: options.dataSourceId }))
+    .read(() => options.api.dataSources.retrieve({ data_source_id: options.dataSourceId }))
     .catch(explain);
   const problems = Object.entries(databaseProperties()).flatMap(([name, config]) => {
     const expected = Object.keys(config)[0]!;
