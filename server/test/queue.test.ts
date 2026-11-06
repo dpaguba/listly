@@ -1,5 +1,5 @@
 import { APIErrorCode } from "@notionhq/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RequestQueue, type Clock } from "../src/notion/queue.js";
 import { apiError } from "./fake-notion.js";
 
@@ -161,6 +161,62 @@ describe("RequestQueue", () => {
     });
     await expect(call).rejects.toMatchObject({ status: 429 });
     expect(attempts).toBe(5);
+  });
+
+  it("treats an overloaded Notion like a 429", async () => {
+    const clock = fakeClock();
+    const queue = new RequestQueue(clock);
+    const before = clock.now();
+    let attempts = 0;
+    const result = await queue.run(async () => {
+      if (++attempts === 1) throw apiError(529, APIErrorCode.ServiceOverload, { "retry-after": "7" });
+      return "done";
+    });
+    expect(result).toBe("done");
+    expect(clock.now() - before).toBe(7_000);
+  });
+
+  describe.each([500, 502, 503, 504])("after a %i", (status) => {
+    const broken = () => apiError(status, APIErrorCode.InternalServerError);
+
+    it("repeats a read, but not for ever", async () => {
+      const queue = new RequestQueue(fakeClock());
+      let attempts = 0;
+      const answers = queue.read(async () => {
+        if (++attempts < 3) throw broken();
+        return "done";
+      });
+      expect(await answers).toBe("done");
+
+      attempts = 0;
+      const fails = queue.read(async () => {
+        attempts++;
+        throw broken();
+      });
+      await expect(fails).rejects.toMatchObject({ status });
+      expect(attempts).toBe(5);
+    });
+
+    it("never repeats a write, which may have happened", async () => {
+      const queue = new RequestQueue(fakeClock());
+      const write = vi.fn(async () => {
+        throw broken();
+      });
+      await expect(queue.run(write)).rejects.toMatchObject({ status });
+      expect(write).toHaveBeenCalledOnce();
+      const read = vi.fn(async () => {});
+      await expect(queue.runPair(read, write)).rejects.toMatchObject({ status });
+      expect(read).toHaveBeenCalledOnce();
+      expect(write).toHaveBeenCalledTimes(2);
+    });
+
+    it("repeats the read of a pair and writes once", async () => {
+      const read = vi.fn(async () => "read").mockRejectedValueOnce(broken());
+      const write = vi.fn(async (result: string) => result);
+      expect(await new RequestQueue(fakeClock()).runPair(read, write)).toBe("read");
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(write).toHaveBeenCalledOnce();
+    });
   });
 
   it("passes other errors on without repeating the call, and keeps working", async () => {
