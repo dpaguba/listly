@@ -378,7 +378,8 @@ function freshness(c: Context): { fresh: boolean } {
 /** Keeps other websites out. They can make this browser send requests here, and with a DNS trick
  * even under a name of their own, which is why the Host is checked too. */
 function ownPageOnly(port: number, devOrigins: string[]): MiddlewareHandler {
-  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  // URL leaves out port 80, as browsers do.
+  const hosts = ["127.0.0.1", "localhost"].map((name) => new URL(`http://${name}:${port}`).host);
   const origins = [...hosts.map((host) => `http://${host}`), ...devOrigins];
   return async (c, next) => {
     const origin = c.req.header("Origin");
