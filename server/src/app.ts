@@ -188,10 +188,11 @@ export function createApp(deps: AppDeps): Hono {
 
   async function sendPhoto(c: Context, file: string | null, type: string) {
     if (!file) throw fail(404, "This photo is no longer on the product");
+    const bytes = new Uint8Array(await readFile(file));
     // The key belongs to one upload, so the picture behind it never changes.
     c.header("Cache-Control", `private, ${FOREVER}`);
     c.header("Content-Type", type);
-    return c.body(new Uint8Array(await readFile(file)));
+    return c.body(bytes);
   }
 
   app.get("/api/products/:id/photos/:key", async (c) => {
