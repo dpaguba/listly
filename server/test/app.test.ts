@@ -68,7 +68,7 @@ const deletion = {
 const openFolder = vi.fn(async (_folder: string) => {});
 const download = vi.fn(async (url: string) => new Response(new Uint8Array(notion.download(url)!)));
 
-function startApp() {
+function startApp(port = PORT) {
   const products = createProductList(store);
   return createApp({
     store: products.store,
@@ -85,7 +85,7 @@ function startApp() {
     events: createProductEvents(),
     openFolder,
     dirs: { categories: path.join(dir, "categories"), photoFolders: path.join(dir, "folders"), frontend: path.join(dir, "dist") },
-    port: PORT,
+    port,
     devOrigins: [DEV_ORIGIN],
     user: "Ben",
   });
@@ -149,6 +149,14 @@ describe("access", () => {
       expect((await call("PUT", "/api/settings", { json: {}, headers })).status).toBe(400);
       expect((await call("GET", "/api/products", { headers })).status).toBe(200);
     }
+  });
+
+  it("answers on port 80, which browsers leave out of the address", async () => {
+    app = startApp(80);
+    const own = { Host: "127.0.0.1", Origin: "http://127.0.0.1" };
+    expect((await call("PUT", "/api/settings", { json: {}, headers: own })).status).toBe(400);
+    expect((await call("GET", "/", { headers: { Host: "localhost" } })).status).toBe(200);
+    expect((await call("GET", "/", { headers: { Host: "evil.test" } })).status).toBe(403);
   });
 
   it.each<Record<string, string | null>>([
