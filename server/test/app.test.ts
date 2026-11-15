@@ -477,6 +477,16 @@ describe("photos", () => {
     expect((await call("GET", `/api/products/${id}/photos/${photos[1]!.key}`)).status).toBe(200);
   });
 
+  it("does not let the browser keep the error when a photo cannot be read", async () => {
+    const { id, photos } = await newProduct("draft", jpegs.slice(0, 1));
+    const { key } = photos[0]!;
+    await mkdir(path.join(dir, "cache", `${key}.jpg`), { recursive: true });
+    const response = await call("GET", `/api/products/${id}/photos/${key}`);
+    expect(response.status).toBe(500);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Content-Type")).toContain("application/json");
+  });
+
   it("answers 404 for a photo the product does not have", async () => {
     const { id } = await newProduct();
     expect((await call("GET", `/api/products/${id}/photos/abc`)).status).toBe(404);
