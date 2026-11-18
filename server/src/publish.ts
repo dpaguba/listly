@@ -1,5 +1,6 @@
 // Publishing one product, from the claim to the saved result. "failed" is written only when the
 // form was certainly not sent. Whenever that is in doubt, the listing becomes "check".
+import { isDeepStrictEqual } from "node:util";
 import type { Filled, ListingDraft, ListingForm, Outcome, PublishingBrowser, Report } from "./browser/form.js";
 import {
   acquire,
@@ -32,7 +33,8 @@ export interface Publisher {
   /** Resolves once the product is claimed. The rest goes on, see `progress`. */
   publish(productId: string, platform: ListingPlatform): Promise<void>;
   isBusy(): boolean;
-  progress(productId: string): Progress | null;
+  /** An error is dropped once `product` shows that it is out of date. */
+  progress(product: Product): Progress | null;
   /** Ends a claim by hand, whoever it belongs to. */
   release(productId: string): Promise<Product>;
   /** Settles the claims an earlier run on this computer left behind. */
@@ -59,13 +61,14 @@ const KLEINANZEIGEN_TITLE_LENGTH = 65;
 
 export function createPublisher(deps: PublisherDeps): Publisher {
   const { store, browser, events, user, work, log = console.log } = deps;
-  const progress = new Map<string, Progress>();
+  /** `holds` tells whether it is still true for the product as it is now. */
+  const progress = new Map<string, { shown: Progress; holds: (now: Product) => boolean }>();
   let running: Promise<void> = Promise.resolve();
   let publishing: string | null = null;
   let stopping = false;
 
-  function show(id: string, next: Progress | null): void {
-    if (next) progress.set(id, next);
+  function show(id: string, next: Progress | null, holds: (now: Product) => boolean = () => true): void {
+    if (next) progress.set(id, { shown: next, holds });
     else progress.delete(id);
     events.emit(id);
   }
@@ -141,20 +144,17 @@ export function createPublisher(deps: PublisherDeps): Publisher {
       const product = await store.get(id);
       if (!product || !isClaimOf(product, user, platform)) {
         // It is somebody else's now, and so is what the listing says.
-        show(id, { platform, state: "error", text });
+        show(id, { platform, state: "error", text }, (now) => product !== null && isUnchanged(now, product, platform));
         return;
       }
       const { status } = listingOf(product, platform);
       const taken = failure instanceof AlreadyOnlineError || status === "published" || status === "check";
       if (!taken) await store.patchListing(id, platform, { status: "failed", error: text });
-      await store.setClaim(id, null);
-      show(id, taken ? { platform, state: "error", text } : null);
+      const released = await store.setClaim(id, null);
+      show(id, taken ? { platform, state: "error", text } : null, (now) => isUnchanged(now, released, platform));
     } catch (error) {
-      show(id, {
-        platform,
-        state: "error",
-        text: `Nothing was submitted (${text}), but this could not be saved: ${messageFor(error as Error)}`,
-      });
+      const unsaved = `Nothing was submitted (${text}), but this could not be saved: ${messageFor(error as Error)}`;
+      show(id, { platform, state: "error", text: unsaved }, (now) => isClaimOf(now, user, platform));
     }
   }
 
@@ -192,11 +192,9 @@ export function createPublisher(deps: PublisherDeps): Publisher {
     } catch (error) {
       const state = outcome.kind === "published" ? `is online on ${name}` : `may be online on ${name}`;
       const link = outcome.kind === "published" && outcome.url ? ` (${outcome.url})` : "";
-      show(id, {
-        platform,
-        state: "error",
-        text: `This product ${state}${link}, but that could not be saved: ${messageFor(error as Error)} Do not publish it again. Release it, then answer the question about the listing.`,
-      });
+      const text = `This product ${state}${link}, but that could not be saved: ${messageFor(error as Error)} Do not publish it again. Release it, then answer the question about the listing.`;
+      // The claim may be the other person's by now, and they have to know this too.
+      show(id, { platform, state: "error", text }, (now) => now.claim !== null);
     }
   }
 
@@ -232,7 +230,14 @@ export function createPublisher(deps: PublisherDeps): Publisher {
     },
 
     isBusy: () => work.isBusy(),
-    progress: (productId) => progress.get(productId) ?? null,
+
+    progress(product) {
+      const kept = progress.get(product.id);
+      if (!kept) return null;
+      if (kept.holds(product)) return kept.shown;
+      progress.delete(product.id);
+      return null;
+    },
 
     async release(productId) {
       if (publishing === productId) {
@@ -267,6 +272,10 @@ export function createPublisher(deps: PublisherDeps): Publisher {
       await running;
     },
   };
+}
+
+function isUnchanged(now: Product, before: Product, platform: ListingPlatform): boolean {
+  return isDeepStrictEqual(now.claim, before.claim) && listingOf(now, platform).status === listingOf(before, platform).status;
 }
 
 function isPublishable(product: Product, platform: ListingPlatform): boolean {

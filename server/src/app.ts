@@ -95,7 +95,7 @@ export function createApp(deps: AppDeps): Hono {
   /** The product as the page gets it: the signed photo URLs stay on the server. */
   function forPage(product: Product) {
     const photos = product.photos.map(({ key, name }) => ({ key, name }));
-    return { ...product, photos, publishing: publisher.progress(product.id) };
+    return { ...product, photos, publishing: publisher.progress(product) };
   }
 
   function changed(product: Product): Product {
