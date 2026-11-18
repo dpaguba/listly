@@ -196,7 +196,7 @@ describe("the automatic way", () => {
     });
     expect(Date.now() - Date.parse(listing().posted_at!)).toBeLessThan(120_000);
     expect(store.row()).toMatchObject({ status: "published", claim: null });
-    expect(publisher.progress("p1")).toBeNull();
+    expect(publisher.progress(store.row())).toBeNull();
     expect(publisher.isBusy()).toBe(false);
     expect(browser.close).toHaveBeenCalled();
   });
@@ -314,7 +314,7 @@ describe("losing the claim while filling in", () => {
     expect(form.steps).not.toContain("submit");
     expect(listing().status).toBe("pending");
     expect(store.row().claim).toMatchObject({ by: "Mia" });
-    expect(publisher.progress("p1")).toMatchObject({ state: "error", text: expect.stringContaining("Mia") });
+    expect(publisher.progress(store.row())).toMatchObject({ state: "error", text: expect.stringContaining("Mia") });
   });
 
   it("does not submit when the listing went online elsewhere", async () => {
@@ -369,8 +369,8 @@ describe("stopping before the submit", () => {
     form.filled = { notes: [], missing: [], category: 'The form shows the category "A" instead of "B".' };
     form.result = new Promise(() => {});
     await publisher.publish("p1", "kleinanzeigen");
-    await vi.waitFor(() => expect(publisher.progress("p1")).toMatchObject({ state: "waiting" }));
-    expect(publisher.progress("p1")!.text).toMatch(/category "A".*change/i);
+    await vi.waitFor(() => expect(publisher.progress(store.row())).toMatchObject({ state: "waiting" }));
+    expect(publisher.progress(store.row())!.text).toMatch(/category "A".*change/i);
   });
 
   it("holds the product and says whose turn it is while the tab is open", async () => {
@@ -378,8 +378,8 @@ describe("stopping before the submit", () => {
     form.result = new Promise((resolve) => (end = resolve));
     form.filled = { notes: [], missing: ["Art"], category: null };
     await publisher.publish("p1", "kleinanzeigen");
-    await vi.waitFor(() => expect(publisher.progress("p1")).toMatchObject({ state: "waiting" }));
-    expect(publisher.progress("p1")!.text).toMatch(/Art/);
+    await vi.waitFor(() => expect(publisher.progress(store.row())).toMatchObject({ state: "waiting" }));
+    expect(publisher.progress(store.row())!.text).toMatch(/Art/);
     expect(store.row().claim).toMatchObject({ by: "Ben" });
     end({ kind: "unknown" });
     await publisher.finished();
@@ -402,7 +402,7 @@ describe("when Notion cannot be reached afterwards", () => {
     await publish();
     expect(store.row().claim).toMatchObject({ by: "Ben" });
     expect(listing().status).toBe(kind === "listing" ? "pending" : "published");
-    expect(publisher.progress("p1")).toMatchObject({ state: "error", text: expect.stringMatching(/online/) });
+    expect(publisher.progress(store.row())).toMatchObject({ state: "error", text: expect.stringMatching(/online/) });
     expect(publisher.isBusy()).toBe(false);
   });
 
@@ -413,6 +413,60 @@ describe("when Notion cannot be reached afterwards", () => {
     await publisher.recover();
     expect(listing().status).toBe("check");
     expect(store.row().claim).toBeNull();
+  });
+});
+
+describe("an error kept in memory", () => {
+  const shown = () => publisher.progress(store.row());
+
+  it("goes when the other person has finished publishing, and does not come back", async () => {
+    const anna = { by: "Mia", since: null, platform: "kleinanzeigen" as const };
+    form.onFill = () => void (store.row().claim = anna);
+    await publish();
+    expect(shown()).toMatchObject({ state: "error" });
+    store.row().claim = null;
+    expect(shown()).toBeNull();
+    store.row().claim = anna;
+    expect(shown()).toBeNull();
+  });
+
+  it("stays when an ad is online unsaved and the other person has claimed the product", async () => {
+    form.onSubmit = () => {
+      store.row().claim = { by: "Mia", since: null, platform: "kleinanzeigen" };
+      store.beforeWrite = () => {
+        throw new Error("fetch failed");
+      };
+    };
+    await publish();
+    expect(shown()).toMatchObject({ state: "error", text: expect.stringContaining("is online on Kleinanzeigen") });
+  });
+
+  it("goes when the listing was taken down", async () => {
+    form.onFill = () => void Object.assign(listing(), { status: "published" });
+    await publish();
+    store.row().title = "Renamed";
+    expect(shown()).toMatchObject({ state: "error", text: expect.stringContaining("already published") });
+    listing().status = "pending";
+    expect(shown()).toBeNull();
+  });
+
+  it.each(["submitted", "not submitted"])("goes with the claim when the result could not be saved (%s)", async (sent) => {
+    const offline = () => {
+      store.beforeWrite = () => {
+        throw new Error("fetch failed");
+      };
+    };
+    if (sent === "submitted") form.onSubmit = offline;
+    else {
+      form.onFill = () => {
+        offline();
+        boom();
+      };
+    }
+    await publish();
+    expect(shown()).toMatchObject({ state: "error", text: expect.stringContaining("could not be saved") });
+    store.row().claim = null;
+    expect(shown()).toBeNull();
   });
 });
 
@@ -472,7 +526,7 @@ describe("releasing by hand", () => {
 
 it("tells the open pages about every step", async () => {
   const seen: unknown[] = [];
-  emit.mockImplementation(() => seen.push(publisher.progress("p1")?.text));
+  emit.mockImplementation(() => seen.push(publisher.progress(store.row())?.text));
   form.onFill = (report) => report("Choose the category in the browser window", true);
   await publish();
   expect(emit).toHaveBeenCalledWith("p1");
