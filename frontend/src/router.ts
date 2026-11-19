@@ -104,6 +104,8 @@ export async function navigate(href: string, { replace = false, force = false }:
 
 /** To where the person came from. After a fresh start that is the given address. */
 export async function goBack(fallback: string): Promise<void> {
+  // A second fast click: the first step is still on its way.
+  if (ownStep) return;
   if (current.from === null) return navigate(fallback);
   const turn = ++turns;
   if (!(await mayLeave(turn))) return;
