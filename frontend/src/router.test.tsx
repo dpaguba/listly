@@ -105,6 +105,22 @@ describe("moving", () => {
   });
 });
 
+it("goes back one screen for two fast clicks", async () => {
+  await go("/sales");
+  await go("/settings");
+  await go("/products/p1");
+  // jsdom ends up one page back either way, so the steps are counted.
+  const step = vi.spyOn(history, "go");
+  void goBack("/");
+  await Promise.resolve().then(() => {}).then(() => {}).then(() => {});
+  await act(() => goBack("/"));
+  await shows("/settings");
+  expect(step).toHaveBeenCalledOnce();
+  step.mockRestore();
+  await act(() => goBack("/"));
+  await shows("/sales");
+});
+
 describe("the scroll position", () => {
   it("starts at the top of a new screen and comes back with the browser's buttons", async () => {
     window.scrollY = 700;
