@@ -31,10 +31,10 @@ export function takenDown(store: ProductStore, product: Product, platform: Listi
   return notListed(store, product, platform);
 }
 
-/** Listly deleted this Kleinanzeigen ad. The product may have changed since it was matched. */
+/** This Kleinanzeigen ad is gone. The product may have changed since it was matched. A sale stays as it is. */
 export async function adDeleted(store: ProductStore, productId: string, adId: string): Promise<void> {
   const product = await store.get(productId);
-  if (!product || product.status === "sold") return;
+  if (!product) return;
   const url = listingOf(product, "kleinanzeigen").external_url;
   if (url?.trim() && adIdOf(url) !== adId) return;
   refuseClaimed(product, "kleinanzeigen");
