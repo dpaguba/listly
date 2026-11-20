@@ -69,6 +69,32 @@ describe.each([
   });
 });
 
+describe("a sold product", () => {
+  const NOT_LISTED = { status: "pending", external_url: null, posted_at: null, error: null };
+  const LINK = "https://www.kleinanzeigen.de/s-anzeige/11";
+  beforeEach(() => {
+    sell();
+    Object.assign(store.listing("kleinanzeigen"), { external_url: LINK, posted_at: "2026-12-01T10:00:00.000Z" });
+  });
+
+  it.each([
+    ["its ad was deleted", "published", () => adDeleted(store, "p1", "11")],
+    ["it was taken down", "published", async () => takenDown(store, (await store.get("p1"))!, "kleinanzeigen")],
+    ["a person did not find it online", "check", async () => resolveCheck(store, (await store.get("p1"))!, "kleinanzeigen", false)],
+  ] as const)("only loses its listing after %s", async (_what, status, act) => {
+    store.listing("kleinanzeigen").status = status;
+    await act();
+    expect(store.listing("kleinanzeigen")).toMatchObject(NOT_LISTED);
+    expect(store.row()).toMatchObject({ status: "sold", sale: SALE });
+    expect(store.writes).toEqual([{ listing: "kleinanzeigen", patch: NOT_LISTED }]);
+  });
+
+  it("keeps a listing that leads to another ad", async () => {
+    await adDeleted(store, "p1", "99");
+    expect(store.writes).toEqual([]);
+  });
+});
+
 it("returns the corrected product", async () => {
   beforeStatus("ready", sell);
   expect(await takenDown(store, (await store.get("p1"))!, "kleinanzeigen")).toMatchObject({ status: "sold", sale: SALE });
