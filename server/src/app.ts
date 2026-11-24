@@ -61,7 +61,7 @@ const ProductChangeSchema = ProductPatchSchema.extend({ status: z.enum(["draft",
 /** The rest of a listing is the result of publishing. */
 const ListingChangeSchema = ListingPatchSchema.omit({ status: true, external_url: true, posted_at: true }).strict();
 const ResolveSchema = z.object({ online: z.boolean() }).strict();
-const DeletionStartSchema = z.object({ count: z.number(), ad_ids: z.array(z.string()) }).strict();
+const DeletionStartSchema = z.object({ count: z.number(), ad_ids: z.array(z.string()), chosen_ids: z.array(z.string()) }).strict();
 const DraftRequestSchema = z.object({ json: z.string() });
 const YearSchema = z.string().regex(/^\d{4}$/).transform(Number).optional();
 
@@ -301,8 +301,13 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   app.post("/api/kleinanzeigen/deletion/start", async (c) => {
-    const { count, ad_ids } = check(DeletionStartSchema, await readJson(c));
-    await deletion.start(count, ad_ids);
+    const { count, ad_ids, chosen_ids } = check(DeletionStartSchema, await readJson(c));
+    await deletion.start(count, ad_ids, chosen_ids);
+    return c.json({ started: true }, 202);
+  });
+
+  app.post("/api/products/:id/listings/kleinanzeigen/delete-ad", async (c) => {
+    await deletion.removeFor(c.req.param("id"));
     return c.json({ started: true }, 202);
   });
 

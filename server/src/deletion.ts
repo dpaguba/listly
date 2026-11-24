@@ -1,29 +1,33 @@
-// Deleting all Kleinanzeigen ads as the page and the terminal see it: first the list, then the
-// typed number, then the run. The state is kept here, so that a reloaded page finds it again.
+// Deleting Kleinanzeigen ads as the page and the terminal see it: first the list, then the choice
+// with the typed number, then the run. Or only the ad of one product, without a list to confirm.
+// The state is kept here, so that a reloaded page finds it again.
 import type { Page } from "playwright";
 import type { ListlyBrowser } from "./browser/context.js";
 import {
+  adIdOf,
   areSameAds,
-  deletable,
   deleteAll,
   matchProducts,
-  refuseWrongCount,
+  refuseWrongChoice,
   whatWentWrong,
+  whyNotSaved,
   type AccountAd,
   type OpenAccount,
 } from "./browser/delete-all.js";
 import { openAccountOn } from "./browser/kleinanzeigen-account.js";
 import { jitter } from "./browser/page-actions.js";
-import { ClaimedError, RefusedError } from "./claim.js";
+import { ClaimedError, listingOf, RefusedError } from "./claim.js";
 import type { ProductEvents } from "./events.js";
 import { adDeleted } from "./listing-status.js";
 import type { Product, ProductStore } from "./model.js";
 import type { OneAtATime } from "./one-at-a-time.js";
 
 export interface ShownAd extends AccountAd {
-  /** The product that will be marked as not listed after the deletion, unless it is sold. */
+  /** The product that will be marked as not listed after the deletion. */
   product: Pick<Product, "id" | "title" | "status"> | null;
 }
+
+type RemovedProduct = Pick<Product, "id" | "title">;
 
 export type DeletionState =
   /** With an error: the list could not be read. */
@@ -40,6 +44,15 @@ export type DeletionState =
       stopped: boolean;
       /** Why it ended before the first ad. */
       error: string | null;
+    }
+  | { phase: "removing"; product: RemovedProduct }
+  | {
+      phase: "removed";
+      product: RemovedProduct;
+      /** "gone": it was not in the account any more. Null: not deleted, or not certain. */
+      outcome: "deleted" | "gone" | null;
+      /** With an outcome: the ad is gone, but its product needs a look. */
+      error: string | null;
     };
 
 export interface Deletion {
@@ -48,9 +61,11 @@ export interface Deletion {
   subscribe(listener: (state: DeletionState) => void): () => void;
   /** Reads the list. Resolves once that has begun, the rest shows in the state. */
   load(): Promise<void>;
-  /** Deletes the ads of the shown list that can be deleted. `typedCount` is their number, `adIds` is
-   * the whole list. Resolves once that has begun. */
-  start(typedCount: number, adIds: string[]): Promise<void>;
+  /** Deletes the chosen ads of the shown list. `typedCount` is their number, `adIds` is the whole
+   * list. Resolves once that has begun. */
+  start(typedCount: number, adIds: string[], chosenIds: string[]): Promise<void>;
+  /** Deletes the ad that the link of this product leads to. Resolves once that has begun. */
+  removeFor(productId: string): Promise<void>;
   /** Ends the run before the next ad. */
   stop(): void;
   /** Forgets the list or the result. */
@@ -126,21 +141,24 @@ export function createDeletion(deps: DeletionDeps): Deletion {
     }
   }
 
-  async function run(shown: ShownAd[], typedCount: number): Promise<DeletionState> {
-    const total = deletable(shown).length;
+  async function markNotListed(productId: string, adId: string): Promise<void> {
+    // Also after an error: a part of it may be saved.
+    await adDeleted(store, productId, adId).finally(() => events.emit(productId));
+  }
+
+  async function run(shown: ShownAd[], chosenIds: string[], typedCount: number): Promise<DeletionState> {
+    const total = chosenIds.length;
     const shownAd = ({ adId }: AccountAd) => shown.find((ad) => ad.adId === adId)!;
     let done = 0;
     try {
       const account = openAccount(await browser.openPage("kleinanzeigen"));
-      const { deleted, failed, changed, stopped } = await deleteAll(account, shown, typedCount, {
+      const { deleted, failed, changed, stopped } = await deleteAll(account, shown, chosenIds, typedCount, {
         pause,
+        beforeFirst: () => refuseWhilePublishing(store),
         shouldStop: () => stopping || !account.isOpen(),
         async onDeleted(ad) {
           const { product } = shownAd(ad);
-          if (product) {
-            // Also after an error: a part of it may be saved.
-            await adDeleted(store, product.id, ad.adId).finally(() => events.emit(product.id));
-          }
+          if (product) await markNotListed(product.id, ad.adId);
           done += 1;
           show({ phase: "running", total, deleted: done, stopping });
         },
@@ -160,6 +178,47 @@ export function createDeletion(deps: DeletionDeps): Deletion {
     }
   }
 
+  async function removeAd(product: RemovedProduct, adId: string): Promise<DeletionState> {
+    const removed = (outcome: "deleted" | "gone" | null, error: string | null): DeletionState => ({
+      phase: "removed",
+      product,
+      outcome,
+      error,
+    });
+    const confirmLink = async () => {
+      if (linkedAd(await store.get(product.id)).adId !== adId) throw new RefusedError("The link of this product changed meanwhile.");
+    };
+    try {
+      const account = openAccount(await browser.openPage("kleinanzeigen"));
+      const ads = await account.list();
+      const ad = ads.find((each) => each.adId === adId);
+      if (!ad) {
+        await confirmLink();
+        return await markNotListed(product.id, adId).then(
+          () => removed("gone", null),
+          (error: unknown) => removed("gone", whyNotSaved("This ad is no longer on Kleinanzeigen", error)),
+        );
+      }
+      if (!ad.deletable) {
+        return removed(null, "This ad is marked as sold on Kleinanzeigen, so Listly cannot delete it. Remove it there yourself.");
+      }
+      const { deleted, failed, changed } = await deleteAll(account, ads, [adId], 1, {
+        shouldStop: () => stopping || !account.isOpen(),
+        async beforeFirst() {
+          await refuseWhilePublishing(store);
+          await confirmLink();
+        },
+        onDeleted: () => markNotListed(product.id, adId),
+      });
+      if (changed) return removed(null, "The list of ads changed while Listly was reading it. Nothing was deleted. Try again.");
+      if (failed) return removed(deleted.length > 0 ? "deleted" : null, failed.error);
+      return deleted.length > 0 ? removed("deleted", null) : removed(null, "Listly was stopped before it deleted the ad.");
+    } catch (error) {
+      // Only what comes before the deletion can throw.
+      return removed(null, `${whatWentWrong(error)} Nothing was deleted.`);
+    }
+  }
+
   return {
     state: () => state,
 
@@ -170,20 +229,25 @@ export function createDeletion(deps: DeletionDeps): Deletion {
 
     load: () => begin("reading the ads on Kleinanzeigen", { phase: "listing" }, readList),
 
-    async start(typedCount, adIds) {
-      if (state.phase === "running") throw new RefusedError("Listly is already deleting the ads.");
+    async start(typedCount, adIds, chosenIds) {
+      if (state.phase === "running" || state.phase === "removing") throw new RefusedError("Listly is already deleting the ads.");
       if (state.phase !== "listed" || !areSameAds(state.ads, adIds)) {
         throw new RefusedError("This is not the latest list of ads. Load the list again.");
       }
       const { ads } = state;
-      const total = deletable(ads).length;
-      if (total === 0) throw new RefusedError("There is nothing to delete.");
-      refuseWrongCount(ads, typedCount);
-      const during: DeletionState = { phase: "running", total, deleted: 0, stopping: false };
-      await begin("deleting the Kleinanzeigen ads", during, () => run(ads, typedCount));
+      refuseWrongChoice(ads, chosenIds, typedCount);
+      const during: DeletionState = { phase: "running", total: chosenIds.length, deleted: 0, stopping: false };
+      await begin("deleting the Kleinanzeigen ads", during, () => run(ads, chosenIds, typedCount));
+    },
+
+    async removeFor(productId) {
+      const { adId, title } = linkedAd(await store.get(productId));
+      const product = { id: productId, title };
+      await begin("deleting a Kleinanzeigen ad", { phase: "removing", product }, () => removeAd(product, adId));
     },
 
     stop() {
+      if (state.phase === "removing") throw new RefusedError("Deleting a single ad cannot be stopped. Wait until it is finished.");
       if (state.phase !== "running") throw new RefusedError("Nothing is being deleted right now.");
       stopping = true;
       show({ ...state, stopping });
@@ -206,9 +270,24 @@ export function createDeletion(deps: DeletionDeps): Deletion {
   };
 }
 
+/** The ad to delete for this product. Only its link tells that, as a title can belong to another ad. */
+function linkedAd(product: Product | null): { adId: string; title: string } {
+  if (!product) throw new RefusedError("This product no longer exists.");
+  refuseClaimed(product);
+  const { status, external_url } = listingOf(product, "kleinanzeigen");
+  if (status !== "published" && status !== "check") {
+    throw new RefusedError("This product is not listed on Kleinanzeigen. If its ad is still there, delete it on the Ads page.");
+  }
+  const adId = adIdOf(external_url);
+  if (!adId) throw new RefusedError("The link of this product does not tell which ad is its own. Delete the ad on the Ads page.");
+  return { adId, title: product.title };
+}
+
 /** The other person may be putting a new ad online at this moment. */
 async function refuseWhilePublishing(store: ProductStore): Promise<void> {
-  for (const { claim } of await store.list()) {
-    if (claim && claim.platform !== "vinted") throw new ClaimedError(claim);
-  }
+  (await store.list()).forEach(refuseClaimed);
+}
+
+function refuseClaimed({ claim }: Product): void {
+  if (claim && claim.platform !== "vinted") throw new ClaimedError(claim);
 }

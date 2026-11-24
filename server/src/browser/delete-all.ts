@@ -1,4 +1,4 @@
-// Deleting every ad of the shared Kleinanzeigen account. Deleted ads cannot be restored, so
+// Deleting ads of the shared Kleinanzeigen account. Deleted ads cannot be restored, so
 // whatever is in doubt stops the run.
 import { RefusedError } from "../claim.js";
 import { firstLine } from "../messages.js";
@@ -33,6 +33,8 @@ export class NotDeletedError extends Error {}
 export class SavedError extends Error {}
 
 export interface DeleteAllOptions {
+  /** Runs once after the list was read and before the first ad. If it throws, nothing is deleted. */
+  beforeFirst?(): Promise<void>;
   /** Runs right after an ad is certainly gone and before the next one. */
   onDeleted?(ad: AccountAd): Promise<void>;
   /** Asked before each ad. */
@@ -50,15 +52,16 @@ export interface DeleteAllResult {
   stopped: boolean;
 }
 
-/** Deletes the expected ads one by one, if they are exactly the ones in the account right now and
- * `typedCount` is the number of those that can be deleted. */
+/** Deletes the chosen ads one by one, if the expected ads are exactly the ones in the account right
+ * now and `typedCount` is the number of the chosen ones. */
 export async function deleteAll(
   page: AccountPage,
   expected: AccountAd[],
+  chosenIds: string[],
   typedCount: number,
-  { onDeleted, shouldStop, pause }: DeleteAllOptions = {},
+  { beforeFirst, onDeleted, shouldStop, pause }: DeleteAllOptions = {},
 ): Promise<DeleteAllResult> {
-  refuseWrongCount(expected, typedCount);
+  refuseWrongChoice(expected, chosenIds, typedCount);
   const ads = await page.list();
   const deleted: AccountAd[] = [];
   const result = { deleted, failed: null, changed: null, stopped: false };
@@ -66,8 +69,10 @@ export async function deleteAll(
     return { ...result, changed: ads };
   }
 
+  await beforeFirst?.();
   const left = new Set(idsOf(ads));
-  for (const [index, ad] of deletable(ads).entries()) {
+  const chosen = ads.filter(({ adId }) => chosenIds.includes(adId));
+  for (const [index, ad] of chosen.entries()) {
     if (index > 0) await pause?.();
     if (shouldStop?.()) return { ...result, stopped: true };
     try {
@@ -88,25 +93,35 @@ export async function deleteAll(
     try {
       await onDeleted?.(ad);
     } catch (error) {
-      const text =
-        error instanceof SavedError
-          ? `This ad is deleted. ${error.message}`
-          : `This ad is deleted, but its product could not be updated: ${whatWentWrong(error)} Mark it as taken down on its page.`;
-      return { ...result, failed: { ad, error: text } };
+      return { ...result, failed: { ad, error: whyNotSaved("This ad is deleted", error) } };
     }
   }
   return result;
 }
 
-export function refuseWrongCount(ads: AccountAd[], typedCount: number): void {
-  if (typedCount !== deletable(ads).length) throw new RefusedError("This is not the number of ads in the list. Nothing was deleted.");
+export function refuseWrongChoice(ads: AccountAd[], chosenIds: string[], typedCount: number): void {
+  const refuse = (reason: string) => new RefusedError(`${reason} Nothing was deleted.`);
+  if (chosenIds.length === 0) throw new RefusedError("No ad is chosen, so there is nothing to delete.");
+  if (new Set(chosenIds).size !== chosenIds.length) throw refuse("An ad is chosen twice.");
+  for (const chosenId of chosenIds) {
+    const ad = ads.find(({ adId }) => adId === chosenId);
+    if (!ad) throw refuse("A chosen ad is not in the list.");
+    if (!ad.deletable) throw refuse(`"${ad.title}" cannot be deleted by Listly.`);
+  }
+  if (typedCount !== chosenIds.length) throw refuse("This is not the number of chosen ads.");
+}
+
+/** What is certain about the ad, and what became of its product. */
+export function whyNotSaved(certain: string, error: unknown): string {
+  if (error instanceof SavedError) return `${certain}. ${error.message}`;
+  return `${certain}, but its product could not be updated: ${whatWentWrong(error)} Mark it as taken down on its page.`;
 }
 
 export function deletable<Ad extends AccountAd>(ads: Ad[]): Ad[] {
   return ads.filter((ad) => ad.deletable);
 }
 
-function idsOf(ads: AccountAd[]): string[] {
+export function idsOf(ads: AccountAd[]): string[] {
   return ads.map(({ adId }) => adId);
 }
 

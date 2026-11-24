@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline/promises";
-import { deletable } from "./browser/delete-all.js";
+import { deletable, idsOf, type AccountAd } from "./browser/delete-all.js";
 import { RefusedError } from "./claim.js";
 import type { Deletion, DeletionState } from "./deletion.js";
 import { onStopSignal } from "./stop-signal.js";
@@ -60,7 +60,7 @@ export async function deleteInTerminal({ args, interactive, deletion, ask, print
       print(answer ? "This is not the number of ads in the list. Nothing was deleted." : "Nothing was deleted.");
       return false;
     }
-    await runWithProgress(deletion, count, ads.map(({ adId }) => adId), print);
+    await runWithProgress(deletion, ads, print);
     state = deletion.state();
   }
   return printEnd(state, print);
@@ -72,7 +72,7 @@ function printList(listed: Listed, print: (line: string) => void): void {
   const ads = deletable(listed.ads);
   print(listed.changed ? "\nThe list changed in the meantime, so nothing was deleted. This is the new one:\n" : "");
   ads.forEach(({ title, state, product }, index) => {
-    const goesWith = !product ? "no product in Listly" : `product "${product.title}"${product.status === "sold" ? ", sold, stays as it is" : ""}`;
+    const goesWith = !product ? "no product in Listly" : `product "${product.title}"${product.status === "sold" ? " (sold)" : ""}`;
     print(`${index + 1}. ${title} (${state}), ${goesWith}`);
   });
   printUndeletable(listed, print);
@@ -89,12 +89,13 @@ function printUndeletable({ ads }: Listed, print: (line: string) => void): void 
   for (const { title, state } of others) print(`- ${title} (${state})`);
 }
 
-async function runWithProgress(deletion: Deletion, count: number, adIds: string[], print: (line: string) => void): Promise<void> {
+async function runWithProgress(deletion: Deletion, ads: AccountAd[], print: (line: string) => void): Promise<void> {
   const unsubscribe = deletion.subscribe((state) => {
     if (state.phase === "running" && state.deleted > 0) print(`${state.deleted} of ${state.total} deleted`);
   });
   try {
-    await deletion.start(count, adIds);
+    const all = idsOf(deletable(ads));
+    await deletion.start(all.length, idsOf(ads), all);
     print("Deleting. Press Ctrl+C to stop before the next ad.");
     await deletion.finished();
   } finally {

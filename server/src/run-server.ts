@@ -28,7 +28,7 @@ export function runServer({ app, port, deletion, publisher, onListening }: RunSe
   onStopSignal(async () => {
     server.close();
     if ("closeAllConnections" in server) server.closeAllConnections();
-    if (deletion.state().phase === "running") console.log("An ad that is being deleted is finished first.");
+    if (["running", "removing"].includes(deletion.state().phase)) console.log("An ad that is being deleted is finished first.");
     await deletion.shutdown();
     await publisher.stop();
   });
