@@ -16,9 +16,9 @@ server/src/            Node and TypeScript, run directly with tsx (no build step
   product-list.ts      the product list kept in memory for showing it
   prompt.ts            the prompt and the parser of Claude's answer
   claim.ts, publish.ts publishing
-  listing-status.ts    "check by hand" answers and "Taken down"
+  listing-status.ts    "check by hand" answers, "Taken down" and deleted ads
   record-sale.ts, sales.ts
-  deletion.ts, delete-in-terminal.ts        delete all Kleinanzeigen ads
+  deletion.ts, delete-in-terminal.ts        delete all or chosen Kleinanzeigen ads, or that of one product
   migrate.ts, old-data.ts                   one-time move from the old app
   browser/             everything that drives Chrome
 server/scripts/        migrate, delete-ka, two throwaway photo checks (spike-*)
@@ -145,6 +145,15 @@ Limits:
 - A claim left by the other computer stays until a person presses **Release**.
 
 With "stop before submitting" the claim is held while the tab is open, and Listly watches the tab for the confirmation page.
+
+## Deleting ads
+
+`deletion.ts` reads the whole account, compares it with the list the person saw and removes only the chosen ads, one at a time. After each one it reads the list again. The terminal command always chooses all.
+
+`POST /api/products/:id/listings/kleinanzeigen/delete-ad` deletes the ad of one product, for example after its sale. It goes only by the ad ID in the product's link, never by the title. An ad that is no longer in the account counts as gone, and the listing is cleared too.
+
+- Nothing is deleted while a product has a claim for Kleinanzeigen. Notion's query can lag some seconds, so this is checked at the start and once more right before the first ad. The deletion of a single ad also reads its product again there. A claim that the query does not show by then is missed.
+- A deleted ad clears the listing of its product. A sold product keeps its status and its sale.
 
 ## Selectors
 
