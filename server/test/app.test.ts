@@ -60,6 +60,7 @@ const deletion = {
   },
   load: vi.fn<Deletion["load"]>(async () => {}),
   start: vi.fn<Deletion["start"]>(async () => {}),
+  removeFor: vi.fn<Deletion["removeFor"]>(async () => {}),
   stop: vi.fn<Deletion["stop"]>(),
   dismiss: vi.fn<Deletion["dismiss"]>(),
   finished: async () => {},
@@ -669,14 +670,14 @@ describe("events", () => {
   });
 });
 
-describe("deleting all Kleinanzeigen ads", () => {
+describe("deleting Kleinanzeigen ads", () => {
   const url = "/api/kleinanzeigen/deletion";
 
   it("reads the list and starts with what was typed and shown", async () => {
     expect((await call("POST", `${url}/list`)).status).toBe(202);
     expect(deletion.load).toHaveBeenCalledOnce();
-    expect((await call("POST", `${url}/start`, { json: { count: 2, ad_ids: ["11", "22"] } })).status).toBe(202);
-    expect(deletion.start).toHaveBeenCalledExactlyOnceWith(2, ["11", "22"]);
+    expect((await call("POST", `${url}/start`, { json: { count: 1, ad_ids: ["11", "22"], chosen_ids: ["22"] } })).status).toBe(202);
+    expect(deletion.start).toHaveBeenCalledExactlyOnceWith(1, ["11", "22"], ["22"]);
   });
 
   it("stops and forgets the result", async () => {
@@ -697,17 +698,35 @@ describe("deleting all Kleinanzeigen ads", () => {
     expect((await call("POST", `${url}/stop`)).status).toBe(409);
   });
 
-  it.each([{}, { count: "2", ad_ids: ["11"] }, { count: 1 }, { count: 1, ad_ids: [11] }])("does not start with %j", async (json) => {
+  it("begins to delete the ad of one product", async () => {
+    expect(await (await call("POST", "/api/products/p1/listings/kleinanzeigen/delete-ad")).json()).toEqual({ started: true });
+    expect(deletion.removeFor).toHaveBeenCalledExactlyOnceWith("p1");
+    deletion.removeFor.mockRejectedValueOnce(new RefusedError("Use the Ads page."));
+    const refused = await call("POST", "/api/products/p1/listings/kleinanzeigen/delete-ad");
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toBe("Use the Ads page.");
+    expect((await call("POST", "/api/products/p1/listings/vinted/delete-ad")).status).toBe(404);
+  });
+
+  it.each([
+    {},
+    { count: "1", ad_ids: ["11"], chosen_ids: ["11"] },
+    { count: 1, chosen_ids: ["11"] },
+    { count: 1, ad_ids: ["11"] },
+    { count: 1, ad_ids: [11], chosen_ids: ["11"] },
+    { count: 1, ad_ids: ["11"], chosen_ids: [11] },
+  ])("does not start with %j", async (json) => {
     expect((await call("POST", `${url}/start`, { json })).status).toBe(400);
     expect(deletion.start).not.toHaveBeenCalled();
   });
 
   it.each<Record<string, string | null>>([{ Origin: "https://evil.test" }, { Origin: null }, { Host: "evil.test" }])("is not for other sites: %j", async (headers) => {
     for (const action of ["list", "start", "stop", "dismiss"]) {
-      const json = action === "start" ? { count: 1, ad_ids: ["11"] } : undefined;
+      const json = action === "start" ? { count: 1, ad_ids: ["11"], chosen_ids: ["11"] } : undefined;
       expect((await call("POST", `${url}/${action}`, { json, headers })).status).toBe(403);
     }
-    for (const action of ["load", "start", "stop", "dismiss"] as const) expect(deletion[action]).not.toHaveBeenCalled();
+    expect((await call("POST", "/api/products/p1/listings/kleinanzeigen/delete-ad", { headers })).status).toBe(403);
+    for (const action of ["load", "start", "removeFor", "stop", "dismiss"] as const) expect(deletion[action]).not.toHaveBeenCalled();
   });
 
   it("tells a page that opens how far it is, and then every step", async () => {

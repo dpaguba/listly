@@ -44,8 +44,9 @@ async function load() {
   return deletion.state();
 }
 const ids = () => account.ads.map(({ adId }) => adId);
-async function run(count = account.ads.length, adIds = ids()) {
-  await deletion.start(count, adIds);
+const deletableIds = () => account.ads.filter(({ deletable }) => deletable).map(({ adId }) => adId);
+async function run(chosen = deletableIds(), adIds = ids()) {
+  await deletion.start(chosen.length, adIds, chosen);
   await deletion.finished();
   return deletion.state();
 }
@@ -88,7 +89,7 @@ describe("what is refused", () => {
     await load();
     const end = work.begin("publishing a product");
     await refused(() => deletion.load(), /publishing a product/);
-    await refused(() => deletion.start(3, ids()), /publishing a product/);
+    await refused(() => deletion.start(3, ids(), ["11", "22", "33"]), /publishing a product/);
     end();
     expect((await run()).phase).toBe("finished");
   });
@@ -97,13 +98,13 @@ describe("what is refused", () => {
     await load();
     store.row().claim = { by: "Mia", since: null, platform };
     await refused(() => deletion.load(), /Mia/);
-    await refused(() => deletion.start(3, ids()), /Mia/);
+    await refused(() => deletion.start(3, ids(), ["11", "22", "33"]), /Mia/);
     expect(work.isBusy()).toBe(false);
   });
 
   it("closing the dialog while the start is being checked", async () => {
     await load();
-    const starting = deletion.start(3, ids());
+    const starting = deletion.start(3, ids(), ["11", "22", "33"]);
     expect(() => deletion.dismiss()).toThrow(/still busy/);
     await starting;
     await deletion.finished();
@@ -116,31 +117,31 @@ describe("what is refused", () => {
   });
 
   it("the wrong number, another list, and a start without a list", async () => {
-    await refused(() => deletion.start(3, ids()), /list/);
+    await refused(() => deletion.start(3, ids(), ["11", "22", "33"]), /list/);
     await load();
-    await refused(() => deletion.start(2, ids()), /number/);
-    await refused(() => deletion.start(2, ["11", "22"]), /list/);
-    await refused(() => deletion.start(3, ["11", "22", "99"]), /list/);
+    await refused(() => deletion.start(2, ids(), ids()), /number/);
+    await refused(() => deletion.start(2, ["11", "22"], ["11", "22"]), /list/);
+    await refused(() => deletion.start(3, ["11", "22", "99"], ["11", "22", "99"]), /latest list/);
   });
 
   it("an empty account", async () => {
     account.ads = [];
     await load();
-    await refused(() => deletion.start(0, []), /nothing to delete/i);
+    await refused(() => deletion.start(0, [], []), /nothing to delete/i);
   });
 
   it("an account that has only sold ads", async () => {
     account.ads = [makeAd("11", "Lamp", "sold")];
     expect(await load()).toMatchObject({ phase: "listed", ads: [{ adId: "11", deletable: false }] });
-    await refused(() => deletion.start(0, ["11"]), /nothing to delete/i);
-    await refused(() => deletion.start(1, ["11"]), /nothing to delete/i);
+    await refused(() => deletion.start(0, ["11"], []), /nothing to delete/i);
+    await refused(() => deletion.start(1, ["11"], ["11"]), /cannot be deleted/);
   });
 
   it("publishing, a second start and closing the dialog while it runs", async () => {
     await load();
     duringPause = async () => {
       expect(() => work.begin("publishing a product")).toThrow(/deleting/);
-      await expect(deletion.start(3, ids())).rejects.toThrow();
+      await expect(deletion.start(3, ids(), ["11", "22", "33"])).rejects.toThrow();
       await expect(deletion.load()).rejects.toThrow(/deleting/);
       expect(() => deletion.dismiss()).toThrow(/still/);
       duringPause = () => {};
@@ -167,17 +168,36 @@ describe("the run", () => {
   it("counts and deletes only what can be deleted, but expects the whole list", async () => {
     account.ads.push(makeAd("44", "Sofa", "sold"));
     await load();
-    await expect(deletion.start(3, ["11", "22", "33"])).rejects.toThrow(/list/);
-    await expect(deletion.start(4, ids())).rejects.toThrow(/number/);
-    expect(await run(3)).toMatchObject({ phase: "finished", total: 3, failed: null, stopped: false });
+    await expect(deletion.start(3, ["11", "22", "33"], ["11", "22", "33"])).rejects.toThrow(/list/);
+    await expect(deletion.start(4, ids(), deletableIds())).rejects.toThrow(/number/);
+    expect(await run()).toMatchObject({ phase: "finished", total: 3, failed: null, stopped: false });
     expect(ids()).toEqual(["44"]);
+  });
+
+  it("deletes only the chosen ads and counts only them", async () => {
+    await load();
+    expect(await run(["33", "22"])).toMatchObject({
+      phase: "finished",
+      total: 2,
+      deleted: [{ adId: "22" }, { adId: "33" }],
+      failed: null,
+    });
+    expect(ids()).toEqual(["11"]);
+    expect(store.writes).toEqual([]);
+  });
+
+  it("deletes nothing when somebody began to publish while the list was read", async () => {
+    await load();
+    account.before = () => void (store.row().claim = { by: "Mia", since: null, platform: "kleinanzeigen" });
+    expect(await run()).toMatchObject({ phase: "finished", deleted: [], failed: null, error: expect.stringMatching(/Mia/) });
+    expect(account.removed()).toEqual([]);
   });
 
   it("shows the new list when it changed, and deletes nothing", async () => {
     await load();
     const shown = ids();
     account.ads.push(makeAd("44", "New"));
-    const state = await run(3, shown);
+    const state = await run(shown, shown);
     expect(state).toMatchObject({ phase: "listed", changed: true });
     expect(state.phase === "listed" && state.ads).toHaveLength(4);
     expect(account.removed()).toEqual([]);
@@ -219,7 +239,7 @@ describe("the run", () => {
 
   it("does not begin when Listly is stopped while the start is being checked", async () => {
     await load();
-    const starting = deletion.start(3, ids());
+    const starting = deletion.start(3, ids(), ["11", "22", "33"]);
     await deletion.shutdown();
     await expect(starting).rejects.toThrow(/stopping/);
     await deletion.finished();
@@ -261,14 +281,14 @@ describe("the products", () => {
     expect(store.listing("vinted").status).toBe("published");
   });
 
-  it("are not changed when they are sold", async () => {
+  it("stay sold and only lose their listing", async () => {
     store.row().status = "sold";
     expect(await load()).toMatchObject({ ads: [{ product: { status: "sold" } }, {}, {}] });
     await run();
-    expect(store.writes).toEqual([]);
+    expect(store.writes).toEqual([{ listing: "kleinanzeigen", patch: NOT_LISTED }]);
   });
 
-  it("are not changed when they were sold or linked to another ad meanwhile", async () => {
+  it("follow what happened meanwhile: a sale stays, a link to another ad too", async () => {
     store.add(makeProduct({ id: "p2", title: "Chair", status: "published" }, { kleinanzeigen: { status: "published" } }));
     await load();
     const change = (product: Product) => {
@@ -279,7 +299,9 @@ describe("the products", () => {
       if (step === "remove 11") [...store.products.values()].forEach(change);
     };
     await run();
-    expect(store.writes).toEqual([]);
+    expect(store.writes).toEqual([{ listing: "kleinanzeigen", patch: NOT_LISTED }]);
+    expect(store.row("p1").status).toBe("sold");
+    expect(store.listing("kleinanzeigen", "p2").external_url).toBe(link("99"));
   });
 
   it("are published when they went online on Vinted while they were being saved", async () => {
@@ -338,5 +360,175 @@ describe("the products", () => {
       failed: { ad: { adId: "11" }, error: expect.stringMatching(/is deleted, but/) },
     });
     expect(ids()).toEqual(["22", "33"]);
+  });
+});
+
+describe("deleting the ad of one product", () => {
+  const NOT_LISTED = { status: "pending", external_url: null, posted_at: null, error: null };
+  const LAMP = { id: "p1", title: "Lamp" };
+  const NOTHING_DELETED = { phase: "removed", product: LAMP, outcome: null };
+
+  beforeEach(() => void (store.row().status = "sold"));
+
+  async function remove(id = "p1") {
+    await deletion.removeFor(id);
+    await deletion.finished();
+    return deletion.state();
+  }
+
+  it("deletes only this ad, clears the listing and keeps the sale", async () => {
+    expect(await remove()).toEqual({ phase: "removed", product: LAMP, outcome: "deleted", error: null });
+    expect(states[0]).toEqual({ phase: "removing", product: LAMP });
+    expect(states.map(({ phase }) => phase)).toEqual(["removing", "removed"]);
+    expect(account.removed()).toEqual(["remove 11"]);
+    expect(store.writes).toEqual([{ listing: "kleinanzeigen", patch: NOT_LISTED }]);
+    expect(store.row().status).toBe("sold");
+    expect(emit).toHaveBeenCalledExactlyOnceWith("p1");
+    expect(browser.close).toHaveBeenCalledOnce();
+    expect(work.isBusy()).toBe(false);
+  });
+
+  it("clears the listing when the ad is gone already", async () => {
+    store.listing("kleinanzeigen").status = "check";
+    account.ads = [makeAd("22", "Lamp")];
+    expect(await remove()).toEqual({ phase: "removed", product: LAMP, outcome: "gone", error: null });
+    expect(store.listing("kleinanzeigen")).toMatchObject(NOT_LISTED);
+    expect(emit).toHaveBeenCalledWith("p1");
+    expect(account.removed()).toEqual([]);
+  });
+
+  it("says that the site does not let an ad be deleted that is sold there", async () => {
+    account.ads[0] = makeAd("11", "Lamp", "sold");
+    expect(await remove()).toEqual({ ...NOTHING_DELETED, error: expect.stringMatching(/marked as sold/) });
+    expect(account.removed()).toEqual([]);
+    expect(store.writes).toEqual([]);
+  });
+
+  it.each<[string, () => void, RegExp]>([
+    ["that does not exist", () => void store.products.clear(), /no longer exists/],
+    ["that is not listed", () => void (store.listing("kleinanzeigen").status = "pending"), /Ads page/],
+    ["without a link", () => void (store.listing("kleinanzeigen").external_url = null), /Ads page/],
+    ["with a link that says nothing", () => void (store.listing("kleinanzeigen").external_url = "ask Mia"), /Ads page/],
+    ["that is being published", () => void (store.row().claim = { by: "Mia", since: null, platform: null }), /Mia/],
+  ])("refuses a product %s before it opens the browser", async (_what, change, reason) => {
+    change();
+    await expect(deletion.removeFor("p1")).rejects.toThrow(reason);
+    expect(browser.openPage).not.toHaveBeenCalled();
+    expect(deletion.state()).toEqual({ phase: "idle", error: null });
+    expect(work.isBusy()).toBe(false);
+  });
+
+  it("refuses while anything else goes on or another product is being published", async () => {
+    const end = work.begin("publishing a product");
+    await expect(deletion.removeFor("p1")).rejects.toThrow(/publishing a product/);
+    end();
+    store.add(makeProduct({ id: "p2", claim: { by: "Mia", since: null, platform: "kleinanzeigen" } }));
+    await expect(deletion.removeFor("p1")).rejects.toThrow(/Mia/);
+    expect(browser.openPage).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => void, RegExp]>([
+    ["is linked to another ad", () => void (store.listing("kleinanzeigen").external_url = link("22")), /link.*changed/],
+    ["was taken down", () => Object.assign(store.listing("kleinanzeigen"), NOT_LISTED), /not listed/],
+    ["is being published", () => void (store.row().claim = { by: "Mia", since: null, platform: "kleinanzeigen" }), /Mia/],
+  ])("deletes nothing when the product %s meanwhile", async (_what, change, reason) => {
+    account.before = change;
+    const state = await remove();
+    expect(state).toEqual({ ...NOTHING_DELETED, error: expect.stringMatching(reason) });
+    expect(state).toMatchObject({ error: expect.stringMatching(/Nothing was deleted/) });
+    expect(account.removed()).toEqual([]);
+    expect(store.writes).toEqual([]);
+  });
+
+  it("notices a claim that only the product itself shows yet", async () => {
+    const lagging = await store.list();
+    store.list = async () => lagging;
+    account.before = () => void (store.row().claim = { by: "Mia", since: null, platform: "kleinanzeigen" });
+    expect(await remove()).toEqual({ ...NOTHING_DELETED, error: expect.stringMatching(/Mia/) });
+    expect(account.removed()).toEqual([]);
+  });
+
+  it("leaves the listing of a missing ad alone when its link changed meanwhile", async () => {
+    account.ads = [];
+    account.before = () => void (store.listing("kleinanzeigen").external_url = link("22"));
+    expect(await remove()).toMatchObject({ ...NOTHING_DELETED, error: expect.stringMatching(/changed/) });
+    expect(store.writes).toEqual([]);
+  });
+
+  it("deletes nothing when the list changes between the two readings", async () => {
+    account.before = () => {
+      if (account.steps.length === 2) account.ads.push(makeAd("44"));
+    };
+    expect(await remove()).toEqual({ ...NOTHING_DELETED, error: expect.stringMatching(/changed/) });
+    expect(account.removed()).toEqual([]);
+  });
+
+  it("says why the list could not be read", async () => {
+    account.before = () => {
+      throw new Error("page.goto: Target page, context or browser has been closed");
+    };
+    expect(await remove()).toEqual({ ...NOTHING_DELETED, error: "The browser window was closed. Nothing was deleted." });
+    expect(store.writes).toEqual([]);
+  });
+
+  it("does not claim a deletion that is not certain", async () => {
+    account.sticky.add("11");
+    expect(await remove()).toEqual({ ...NOTHING_DELETED, error: expect.stringMatching(/by hand/) });
+    expect(store.writes).toEqual([]);
+  });
+
+  it.each([
+    ["deleted", /is deleted, but/],
+    ["gone", /no longer on Kleinanzeigen, but/],
+  ])("says that the ad is %s when its product cannot be saved", async (outcome, reason) => {
+    if (outcome === "gone") account.ads = [];
+    store.beforeWrite = () => {
+      throw new Error("fetch failed");
+    };
+    expect(await remove()).toEqual({ phase: "removed", product: LAMP, outcome, error: expect.stringMatching(reason) });
+  });
+
+  it("cannot be interrupted, and its result goes when it is dismissed", async () => {
+    let checked = false;
+    account.before = async (step) => {
+      if (!step.startsWith("remove")) return;
+      expect(() => deletion.stop()).toThrow(/cannot be stopped/);
+      expect(() => deletion.dismiss()).toThrow(/still busy/);
+      await expect(deletion.load()).rejects.toThrow(/still deleting/);
+      await expect(deletion.removeFor("p1")).rejects.toThrow(/still deleting/);
+      await expect(deletion.start(1, ids(), ["11"])).rejects.toThrow(/already deleting/);
+      checked = true;
+    };
+    expect(await remove()).toMatchObject({ outcome: "deleted" });
+    expect(checked).toBe(true);
+    expect(() => deletion.stop()).toThrow(/Nothing is being deleted/);
+    deletion.dismiss();
+    expect(deletion.state()).toEqual({ phase: "idle", error: null });
+  });
+
+  it("replaces a shown list, and a new list replaces its result", async () => {
+    await load();
+    const shown = ids();
+    expect((await remove()).phase).toBe("removed");
+    await expect(deletion.start(3, shown, shown)).rejects.toThrow(/latest list/);
+    expect((await load()).phase).toBe("listed");
+  });
+
+  it("deletes nothing more when Listly is stopped while the list is read", async () => {
+    let stopped!: Promise<void>;
+    account.before = () => void (stopped ??= deletion.shutdown());
+    expect(await remove()).toEqual({ ...NOTHING_DELETED, error: expect.stringMatching(/stopped/) });
+    await stopped;
+    expect(account.removed()).toEqual([]);
+  });
+
+  it("is finished and saved when Listly is stopped during it", async () => {
+    let stopped!: Promise<void>;
+    account.before = (step) => {
+      if (step === "remove 11") stopped = deletion.shutdown();
+    };
+    expect(await remove()).toMatchObject({ outcome: "deleted", error: null });
+    await stopped;
+    expect(store.listing("kleinanzeigen").status).toBe("pending");
   });
 });

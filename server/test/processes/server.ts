@@ -11,6 +11,6 @@ runServer({
   async onListening() {
     await deletion.load();
     await deletion.finished();
-    await deletion.start(3, ["11", "22", "33"]);
+    await deletion.start(3, ["11", "22", "33"], ["11", "22", "33"]);
   },
 });

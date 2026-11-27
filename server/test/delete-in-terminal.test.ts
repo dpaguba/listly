@@ -97,6 +97,14 @@ it("has nothing to delete when there are only sold ads", async () => {
   expect(account.removed()).toEqual([]);
 });
 
+it("clears the listing of a sold product and leaves the sale", async () => {
+  store.row().status = "sold";
+  expect(await run(["2"])).toBe(true);
+  expect(text()).toMatch(/1\. Lamp \(online\), product "Lamp" \(sold\)/);
+  expect(store.row().status).toBe("sold");
+  expect(store.listing("kleinanzeigen").status).toBe("pending");
+});
+
 it("says where it stopped", async () => {
   account.sticky.add("22");
   expect(await run(["2"])).toBe(false);

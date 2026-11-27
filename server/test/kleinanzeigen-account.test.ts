@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { deleteAll, NotDeletedError, type OpenAccount } from "../src/browser/delete-all.js";
+import { deleteAll, idsOf, NotDeletedError, type OpenAccount } from "../src/browser/delete-all.js";
 import { openAccountOn } from "../src/browser/kleinanzeigen-account.js";
 import { pace } from "../src/browser/page-actions.js";
 import { launchChrome } from "./browser.js";
@@ -237,14 +237,14 @@ describe("deleting everything on the page", () => {
   it("ends with the empty list after the last ad", async () => {
     ads = ads.slice(0, 1);
     const shown = await account.list();
-    expect(await deleteAll(account, shown, 1)).toEqual({ deleted: shown, failed: null, changed: null, stopped: false });
+    expect(await deleteAll(account, shown, idsOf(shown), 1)).toEqual({ deleted: shown, failed: null, changed: null, stopped: false });
     expect(removals).toEqual(["1001"]);
   });
 
   it("does not take a wrongly empty list for the proof that an ad is gone", async () => {
     const shown = await account.list();
     answer = (sent) => (removals.length === 0 ? sent : { ...sent, ...counts(0), ads: [], paging: { ...(sent.paging as object), numFound: 0 } });
-    const { deleted, failed } = await deleteAll(account, shown, 3);
+    const { deleted, failed } = await deleteAll(account, shown, idsOf(shown), 3);
     expect(deleted).toEqual([]);
     expect(failed!.error).toMatch(/by hand/);
     expect(removals).toEqual(["1001"]);
@@ -258,7 +258,7 @@ describe("deleting everything on the page", () => {
       ads[1]!.state = "sold";
       return remove(adId);
     };
-    const { deleted, failed } = await deleteAll(account, shown, 3);
+    const { deleted, failed } = await deleteAll(account, shown, idsOf(shown), 3);
     expect(deleted).toEqual(shown.slice(0, 1));
     expect(failed).toEqual({ ad: shown[1], error: expect.stringMatching(/marked as sold.*Listly did not delete this ad/) });
     expect(removals).toEqual(["1001"]);
@@ -267,7 +267,8 @@ describe("deleting everything on the page", () => {
 
   it("leaves a sold ad alone", async () => {
     ads[0]!.state = "sold";
-    expect(await deleteAll(account, await account.list(), 2)).toMatchObject({ failed: null });
+    const shown = await account.list();
+    expect(await deleteAll(account, shown, idsOf(shown.slice(1)), 2)).toMatchObject({ failed: null });
     expect(removals).toEqual(["1002", "1003"]);
     expect(ads).toHaveLength(1);
   });
