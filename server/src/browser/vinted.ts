@@ -78,7 +78,9 @@ async function verify(page: Page, draft: ListingDraft, price: string): Promise<v
 async function missingFields(page: Page, categoryPath: string[]): Promise<string[]> {
   const missing: string[] = [];
   const category = (await page.locator("#category").inputValue()).trim();
-  if (category.toLowerCase() !== categoryPath.at(-1)!.toLowerCase()) missing.push(`Kategorie (${categoryPath.join(" > ")})`);
+  const wanted = categoryPath.at(-1);
+  if (!wanted) missing.push("Kategorie");
+  else if (category.toLowerCase() !== wanted.toLowerCase()) missing.push(`Kategorie (${categoryPath.join(" > ")})`);
   for (const [id, name] of [["size", "Größe"], ["condition", "Zustand"]] as const) {
     const field = page.locator(`#${id}`);
     if ((await field.isVisible()) && !(await field.inputValue())) missing.push(name);

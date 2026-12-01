@@ -37,7 +37,7 @@ export async function acceptCookies(page: Page, button: string): Promise<void> {
 
 /** Waits for the form, but gives up at once when the site shows its sign-in page instead. */
 export async function unlessSignIn(page: Page, platform: string, form: Promise<void>): Promise<void> {
-  const isSignIn = ({ pathname }: URL) => /einloggen|login|signup|register/i.test(pathname);
+  const isSignIn = ({ pathname }: URL) => /einloggen|login|sign-?in|sign-?up|register/i.test(pathname);
   let left = false;
   const signIn = page.waitForURL(isSignIn, { timeout: 0, waitUntil: "commit" }).then(
     () => {

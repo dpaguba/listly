@@ -306,7 +306,8 @@ function whyIncomplete(product: Product, platform: ListingPlatform): string | nu
     !descriptionOf(product, platform) && "a description",
     !free && !(product.price_cents && product.price_cents > 0) && "a price",
     product.photos.length === 0 && "a photo",
-    categoryOf(listing.category_path).length === 0 && `a ${name} category (press Refresh categories in Settings, then get a new answer from Claude)`,
+    // On Vinted the person chooses it in the form.
+    platform === "kleinanzeigen" && categoryOf(listing.category_path).length === 0 && `a ${name} category (press Refresh categories in Settings, then get a new answer from Claude)`,
   ].filter(Boolean);
   if (missing.length > 0) return `Before publishing, this product needs: ${missing.join(", ")}.`;
 
