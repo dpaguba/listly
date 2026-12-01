@@ -103,6 +103,12 @@ describe("what is refused before the browser opens", () => {
     await refused(reason);
   });
 
+  it("no missing category for Vinted, where the person chooses it", async () => {
+    change({}, { category_path: null });
+    await publish("vinted");
+    expect(browser.openForm).toHaveBeenCalledWith("vinted");
+  });
+
   it("a sold product", async () => {
     change({ status: "sold" });
     await refused(/sold/);

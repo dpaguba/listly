@@ -45,6 +45,11 @@ it("names what Listly cannot choose on Vinted", async () => {
   expect((await fill()).missing).toEqual([`Kategorie (${makeDraft().categoryPath.join(" > ")})`]);
 });
 
+it("leaves the category to the person when the product has none", async () => {
+  await suggest(LEAF);
+  expect((await fill({ categoryPath: [] })).missing).toEqual(["Kategorie"]);
+});
+
 it("does not take a suggested category that is another one", async () => {
   await suggest("Bücher");
   expect((await fill()).missing).toEqual([expect.stringMatching(/Kategorie/)]);
@@ -114,5 +119,13 @@ it("asks to sign in when Vinted leads away from the form", async () => {
     route.fulfill({ contentType: "text/html", body: "<script>location.href = '/member/signup/select_type'</script>" }),
   );
   await page.route("**/member/signup/**", (route) => route.fulfill({ contentType: "text/html", body: "Anmelden" }));
+  await expect(fill()).rejects.toThrow("Sign in to Vinted in Settings first");
+});
+
+it("asks to sign in when Vinted leads on to Google", async () => {
+  await page.route(`${HOME}/items/new`, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<script>location.href = 'https://accounts.google.com/v3/signin/identifier'</script>" }),
+  );
+  await page.route("https://accounts.google.com/**", (route) => route.fulfill({ contentType: "text/html", body: "Anmelden" }));
   await expect(fill()).rejects.toThrow("Sign in to Vinted in Settings first");
 });
