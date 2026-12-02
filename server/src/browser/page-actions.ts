@@ -23,11 +23,18 @@ export async function humanType(field: Locator, text: string): Promise<void> {
   const delay = pace.scale * (25 + Math.random() * 35);
   let typed = text;
   if (text.length > PER_CHAR_LIMIT) {
-    await field.fill(text.slice(0, -TYPED_TAIL));
+    const cut = tailStart(text);
+    await field.fill(text.slice(0, cut));
     await field.press("ControlOrMeta+End");
-    typed = text.slice(-TYPED_TAIL);
+    typed = text.slice(cut);
   }
   await field.pressSequentially(typed, { delay, timeout: 60_000 });
+}
+
+/** Never lies between the two halves of an emoji. */
+function tailStart(text: string): number {
+  const start = text.length - TYPED_TAIL;
+  return /[\uD800-\uDBFF]/.test(text[start - 1]!) ? start - 1 : start;
 }
 
 /** Accepts the cookie banner whenever it gets in the way. */
