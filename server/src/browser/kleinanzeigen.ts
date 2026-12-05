@@ -389,9 +389,21 @@ function priceTypeOf(page: Page): Promise<string> {
   return page.locator(`${PRICE_TYPE}-selected-option`).innerText();
 }
 
-/** The description says it in a sentence of its own, as the buyer reads it. */
+/** The description says it at the start of a sentence or after a comma, as the buyer reads it. */
 function isPickupOnly({ description }: ListingDraft): boolean {
-  return /^\s*nur (selbst)?abholung\b/im.test(description);
+  return description.split(/[.!?\n]/).some((sentence) => asksForPickup(sentence) && !offersShipping(sentence));
+}
+
+function asksForPickup(sentence: string): boolean {
+  return /(?:^|[^\p{L}\p{N}\s])\s*nur (?:an |für |zur )?(?:selbst)?abhol(?:ung|er)\b/iu.test(sentence);
+}
+
+/** "Oder Versand" and "Versand auch möglich", but not "kein Versand" or "Versand nicht möglich". */
+function offersShipping(sentence: string): boolean {
+  return (
+    /\b(?:oder|und|auch) (?:(?!kein)\S+ ){0,2}versand/i.test(sentence) ||
+    /(?<!kein )\bversand (?:(?!nicht)\S+ ){0,2}möglich/i.test(sentence)
+  );
 }
 
 /** Not every category offers shipping. */
