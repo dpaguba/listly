@@ -527,8 +527,15 @@ function iPhoneIn(title: string): string | null {
 }
 
 /** "Batterie hat 90% maximale Kapazität" is 90. */
+/** What may stand between "Akku" and its percentage. Any other word can mean charging or something else. */
+const BATTERY_WORDS =
+  "[:=(–-]|kapazität|zustand|gesundheit|maximale?|max\\.?|eine|ist|hat|liegt|beträgt|steht|bei|mit|von|noch|aktuell|ca\\.?|etwa|rund|des|iphones?|geräts|handys";
+/** What may follow it, so that "100% geladen" and "100% funktionsfähig" are not taken. */
+const BATTERY_END = "$|[^\\p{L}\\p{N}\\s]|\\n|und |laut |(?:der |maximale[rn]? |max\\. )*(?:akku|batterie)?-?(?:kapazität|gesundheit)|maximal\\b";
+const BATTERY = new RegExp(`(?:batterie|akku)[ns]?(?:\\s*(?:${BATTERY_WORDS}))*\\s*(\\d{1,3}) ?%(?=\\s*(?:${BATTERY_END}))`, "iu");
+
 function batteryIn(description: string): number | null {
-  const [, percent] = /(?:batterie|akku)[^%\n]{0,120}?\b(\d{1,3}) ?%/i.exec(description) ?? [];
+  const [, percent] = BATTERY.exec(description) ?? [];
   return percent && Number(percent) <= 100 ? Number(percent) : null;
 }
 
