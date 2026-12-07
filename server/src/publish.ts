@@ -299,7 +299,7 @@ function whyIncomplete(product: Product, platform: ListingPlatform): string | nu
   const name = PLATFORM_LABELS[platform];
   const listing = listingOf(product, platform);
   const title = titleOf(product, platform);
-  const free = listing.price_type === "zu_verschenken";
+  const free = platform === "kleinanzeigen" && listing.price_type === "zu_verschenken";
 
   const missing = [
     !title && "a title",
