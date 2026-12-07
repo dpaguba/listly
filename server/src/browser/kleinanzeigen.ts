@@ -271,7 +271,7 @@ async function setAttributes(page: Page, draft: ListingDraft, notes: string[]): 
     { label: /^marke$/i, value: brand, choose: (options) => findSame(options, brand!) },
     { label: /^farbe$/i, value: color, choose: (options) => findColor(options, color!) },
     { label: /^(größe|kleidergröße|schuhgröße)$/i, value: size, choose: (options) => findSize(options, size!) },
-    { label: /^material$/i, value: material, choose: (options) => findColor(options, material!) },
+    { label: /^material$/i, value: material, choose: (options) => findSame(options, material!) },
     {
       label: /^zustand$/i,
       value: condition && CONDITIONS[condition][0]!,
@@ -309,10 +309,11 @@ async function setAttribute(
   const input = page.locator(`input[type="hidden"][name="attributeMap[${field}]"]`);
   const box = input.locator("..");
   const typed = box.locator('input[role="combobox"]');
+  const chooseOrOther = (options: string[]) => choose(options) ?? findSame(options, "Sonstige");
   let chosen: string | null;
 
   if (await box.locator('button[aria-haspopup="dialog"]').count()) {
-    chosen = await chooseInDialog(page, box.locator('button[aria-haspopup="dialog"]'), choose);
+    chosen = await chooseInDialog(page, box.locator('button[aria-haspopup="dialog"]'), chooseOrOther);
   } else if (await typed.count()) {
     // The list shows only what matches the text, and "Levis" is written "Levi's" there.
     chosen = null;
@@ -328,7 +329,7 @@ async function setAttribute(
     if (!chosen) await typed.fill("");
   } else {
     await box.locator('button[role="combobox"]').click();
-    chosen = await chooseOption(page, choose);
+    chosen = await chooseOption(page, chooseOrOther);
   }
   if (!chosen) return null;
   const isSet = await page
@@ -526,7 +527,6 @@ function iPhoneIn(title: string): string | null {
   return found ?? null;
 }
 
-/** "Batterie hat 90% maximale Kapazität" is 90. */
 /** What may stand between "Akku" and its percentage. Any other word can mean charging or something else. */
 const BATTERY_WORDS =
   "[:=(–-]|kapazität|zustand|gesundheit|maximale?|max\\.?|eine|ist|hat|liegt|beträgt|steht|bei|mit|von|noch|aktuell|ca\\.?|etwa|rund|des|iphones?|geräts|handys";
@@ -534,6 +534,7 @@ const BATTERY_WORDS =
 const BATTERY_END = "$|[^\\p{L}\\p{N}\\s]|\\n|und |laut |(?:der |maximale[rn]? |max\\. )*(?:akku|batterie)?-?(?:kapazität|gesundheit)|maximal\\b";
 const BATTERY = new RegExp(`(?:batterie|akku)[ns]?(?:\\s*(?:${BATTERY_WORDS}))*\\s*(\\d{1,3}) ?%(?=\\s*(?:${BATTERY_END}))`, "iu");
 
+/** "Batterie hat 90% maximale Kapazität" is 90. */
 function batteryIn(description: string): number | null {
   const [, percent] = BATTERY.exec(description) ?? [];
   return percent && Number(percent) <= 100 ? Number(percent) : null;
@@ -550,7 +551,12 @@ function findBattery(options: string[], percent: number): string | undefined {
 
 /** "EUR 39" is size 39, "XS" and "34" are "XS (34)", and 37 is "< 40" where the list starts at 40. */
 function findSize(options: string[], value: string): string | undefined {
-  const simple = (text: string) => tidy(text).toLowerCase().replace(/^(größe|gr\.?|eur?)\s*(?=\d)/, "").replace(",", ".");
+  const simple = (text: string) =>
+    tidy(text)
+      .toLowerCase()
+      .replace(/^(größe|gr)(?![a-zäöüß])[.:]?\s*/, "")
+      .replace(/^eur?\s*(?=\d)/, "")
+      .replace(",", ".");
   const size = simple(value);
   const number = /^\d+(\.\d+)?$/.test(size) ? Number(size) : null;
   return (
