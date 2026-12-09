@@ -191,7 +191,9 @@ const DraftSchema = z.object({
     .finite("expected a number")
     .nullish()
     .transform((price) => price ?? null),
-  price_type: oneOf(PriceTypeSchema).default("vb"),
+  price_type: oneOf(PriceTypeSchema)
+    .nullish()
+    .transform((type) => type ?? "vb"),
   description: requiredText().refine((text) => length(text) >= 20, "at least 20 characters"),
 });
 
