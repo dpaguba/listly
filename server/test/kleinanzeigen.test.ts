@@ -76,6 +76,30 @@ describe("filling in the form", () => {
     expect(await page.locator("#ad-shipping-enabled-yes").isChecked()).toBe(true);
   });
 
+  it.each([
+    "Guter Zustand. Nur Abholung in Berlin.",
+    "Nur an Selbstabholer. Kein Versand.",
+    "Guter Zustand, nur Abholung.",
+    "Nur Abholung, da Versand zu teuer.",
+    "Nur Abholung, kein Versand möglich.",
+    "Nur Abholung, Versand leider nicht möglich.",
+  ])("offers no shipping for: %s", async (description) => {
+    await fill({ description });
+    expect(await page.locator("#ad-shipping-enabled-no").isChecked()).toBe(true);
+  });
+
+  it.each([
+    "Abholung oder Versand.",
+    "Nur Abholung oder Versand gegen Aufpreis.",
+    "Nur Abholung in Berlin, Versand auch möglich.",
+    "Versand möglich.",
+    "Kein Versand ins Ausland.",
+    "Nur Barzahlung bei Abholung.",
+  ])("keeps shipping for: %s", async (description) => {
+    await fill({ description });
+    expect(await page.locator("#ad-shipping-enabled-yes").isChecked()).toBe(true);
+  });
+
   it("sets the price type and Direkt kaufen to what was asked for", async () => {
     await fill({ priceType: "vb", directBuy: true });
     expect(await page.locator("#ad-price-type").innerText()).toBe("VB");
@@ -95,6 +119,12 @@ describe("filling in the form", () => {
 
   it("types a long description completely", async () => {
     const description = "Sehr schöne Schuhe. ".repeat(40).trim();
+    await fill({ description });
+    expect(await value("#ad-description")).toBe(description);
+  });
+
+  it("keeps an emoji whole where a long description is cut for typing", async () => {
+    const description = `${"x".repeat(99)}👟${"y".repeat(39)}`;
     await fill({ description });
     expect(await value("#ad-description")).toBe(description);
   });
@@ -136,6 +166,20 @@ describe("filling in the form", () => {
     expect(await attribute("size")).toBe("xs (34)");
   });
 
+  it.each(["Größe M", "Gr. M", "Größe 38", "Gr. EU 38"])("finds the size written as %s", async (size) => {
+    await skipCategory("lettersize");
+    expect((await fill({ size })).missing).toEqual([]);
+    expect(await attribute("size")).toBe("m (38)");
+  });
+
+  it("chooses only the exact material", async () => {
+    await skipCategory("material");
+    expect((await fill({ material: "Kunstleder" })).notes).toEqual([expect.stringMatching(/Material.*Kunstleder/)]);
+    expect(await attribute("material")).toBe("");
+    await fill({ material: "leder" });
+    expect(await attribute("material")).toBe("leder");
+  });
+
   it.each([
     ["90", "gut (85 – 94%)"],
     ["95", "sehr gut (95 – 99%)"],
@@ -157,12 +201,37 @@ describe("filling in the form", () => {
     expect({ notes, missing }).toEqual({ notes: [], missing: [] });
   });
 
+  it.each([
+    ["Akkukapazität 87%", "gut (85 – 94%)"],
+    ["Batteriezustand: 87 %", "gut (85 – 94%)"],
+    ["Akku: 87%", "gut (85 – 94%)"],
+    ["Akku 87 %\nPrivatverkauf", "gut (85 – 94%)"],
+    ["Der Akku hat noch ca. 87% Kapazität.", "gut (85 – 94%)"],
+    ["Die maximale Kapazität der Batterie liegt bei 87%.", "gut (85 – 94%)"],
+    ["Der Akku hält noch gut. Gerät funktioniert zu 100 %.", ""],
+    ["Akku lädt schnell, in 30 Minuten auf 50%", ""],
+    ["Akku ist 100% geladen.", ""],
+    ["Akku 100% funktionsfähig.", ""],
+  ])("reads the battery from: %s", async (description, battery) => {
+    await skipCategory("phone");
+    await fill({ title: "Apple iPhone 12 128GB", description });
+    expect(await value('input[type=hidden][name="attributeMap[battery_condition]"]')).toBe(battery);
+  });
+
   it("names the required fields that are still empty", async () => {
     const { missing } = await fill({ size: "XL", condition: null });
     expect(missing).toEqual(["Größe", "Zustand"]);
   });
 
   it("chooses Sonstige for a brand that is not on the list, and says so", async () => {
+    const { notes, missing } = await fill({ brand: "Hinterhof" });
+    expect(await attribute("brand")).toBe("sonstige");
+    expect(notes).toEqual([expect.stringMatching(/Marke.*Hinterhof.*Sonstige/)]);
+    expect(missing).toEqual([]);
+  });
+
+  it.each(["brandlist", "branddialog"])("chooses Sonstige for an unknown brand in the form with %s", async (variant) => {
+    await skipCategory(variant);
     const { notes, missing } = await fill({ brand: "Hinterhof" });
     expect(await attribute("brand")).toBe("sonstige");
     expect(notes).toEqual([expect.stringMatching(/Marke.*Hinterhof.*Sonstige/)]);

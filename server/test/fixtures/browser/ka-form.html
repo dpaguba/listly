@@ -3,7 +3,7 @@
 <!-- Reduced from the real form of August and December 2026, without any data of a person.
      The script stands in for the site's own. Tests change it through the query:
      late (handlers attached late), nobuynow, stuckbuynow, otherbuynow, radiobuynow, shorttitle, paid, unbranded, shortzip,
-     art, noart, otherlabel, category, nocategory. -->
+     art, noart, otherlabel, category, nocategory, phone, lettersize, material, brandlist, branddialog. -->
 <head><title>Anzeige aufgeben | kleinanzeigen.de</title></head>
 <body>
 <main id="main">
@@ -112,7 +112,30 @@
           <button id="${name}" type="button" role="combobox" aria-expanded="false" data-options="${options.replaceAll("<", "&lt;")}">Bitte wählen</button></div></div>`);
     }
   }
-  if (query.has("lettersize")) byId("schuhe_herren.size").dataset.options = "XXS (32)|XS (34)|S (36)";
+  if (query.has("lettersize")) byId("schuhe_herren.size").dataset.options = "XXS (32)|XS (34)|S (36)|M (38)";
+  if (query.has("material")) {
+    byId("schuhe_herren.color").closest("div").parentElement.insertAdjacentHTML("afterend", `<div><label for="schuhe_herren.material">Material</label>
+      <div><input type="hidden" name="attributeMap[schuhe_herren.material]" value="">
+        <button id="schuhe_herren.material" type="button" role="combobox" aria-expanded="false" data-options="Baumwolle|Leder">Bitte wählen</button></div></div>`);
+  }
+  if (query.has("brandlist")) {
+    byId("schuhe_herren.brand").outerHTML = `<button id="schuhe_herren.brand" type="button" role="combobox" aria-expanded="false" data-options="Nike|Sonstige">Bitte wählen</button>`;
+  }
+  if (query.has("branddialog")) {
+    byId("schuhe_herren.brand").outerHTML = `<button id="schuhe_herren.brand" type="button" aria-haspopup="dialog">Marke auswählen</button>
+      <dialog id="brand-dialog">
+        <input id="brand-nike" type="radio" name="b" value="nike"><label for="brand-nike">Nike</label>
+        <input id="brand-other" type="radio" name="b" value="sonstige"><label for="brand-other">Sonstige</label>
+        <button type="button" id="brand-cancel">Abbrechen</button>
+        <button type="button" id="brand-confirm">Bestätigen</button>
+      </dialog>`;
+    byId("schuhe_herren.brand").onclick = () => byId("brand-dialog").showModal();
+    byId("brand-cancel").onclick = () => byId("brand-dialog").close();
+    byId("brand-confirm").onclick = () => {
+      hiddenOf(byId("schuhe_herren.brand")).value = document.querySelector("[name=b]:checked")?.value ?? "";
+      byId("brand-dialog").close();
+    };
+  }
 
   function start() {
     document.querySelector("input[type=file]").onchange = async (event) => {
