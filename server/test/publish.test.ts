@@ -132,6 +132,11 @@ describe("what is refused before the browser opens", () => {
     await refused(reason);
   });
 
+  it("a giveaway without a price on Vinted, which knows no giveaways", async () => {
+    change({ price_cents: null }, { price_type: "zu_verschenken" });
+    await refused(/price/, "vinted");
+  });
+
   it("names everything that is missing at once", async () => {
     change({ price_cents: null, photos: [] });
     await refused(/price.*photo|photo.*price/s);

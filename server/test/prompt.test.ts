@@ -106,11 +106,15 @@ describe("parseDraft", () => {
     [{ condition: 1 }, "condition: expected a string"],
     [{ price_suggestion_eur: "45 Euro" }, "price_suggestion_eur: expected a number"],
     [{ price_type: "verhandelbar" }, "price_type: one of vb, festpreis, zu_verschenken"],
-    [{ price_type: null }, "price_type: expected a string"],
+    [{ price_type: 1 }, "price_type: expected a string"],
   ])("names the problem in %j", (changes, issue) => {
     expect(() => parseDraft(withField(changes))).toThrow(
       `That JSON does not match the expected shape:\n• ${issue}`,
     );
+  });
+
+  it("takes a price type of null as vb", () => {
+    expect(parseDraft(withField({ price_type: null })).price_type).toBe("vb");
   });
 
   it("names every problem at once", () => {
