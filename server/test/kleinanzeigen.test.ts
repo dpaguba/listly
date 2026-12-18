@@ -80,6 +80,7 @@ describe("filling in the form", () => {
     "Guter Zustand. Nur Abholung in Berlin.",
     "Nur an Selbstabholer. Kein Versand.",
     "Guter Zustand, nur Abholung.",
+    "Abholung in Berlin. Kein Versand.",
     "Nur Abholung, da Versand zu teuer.",
     "Nur Abholung, kein Versand möglich.",
     "Nur Abholung, Versand leider nicht möglich.",
