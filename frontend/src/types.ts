@@ -119,7 +119,7 @@ export interface AccountAd {
   product: Pick<Product, "id" | "title" | "status"> | null;
 }
 
-/** How far the deletion of all Kleinanzeigen ads is. The server keeps it. */
+/** How far the deletion of Kleinanzeigen ads is. The server keeps it. */
 export type DeletionState =
   | { phase: "idle"; error: string | null }
   | { phase: "listing" }
@@ -133,6 +133,16 @@ export type DeletionState =
       failed: { ad: AccountAd; error: string } | null;
       stopped: boolean;
       /** Why it ended before the first ad. */
+      error: string | null;
+    }
+  /** The ad of one product, which has its own request. */
+  | { phase: "removing"; product: Pick<Product, "id" | "title"> }
+  | {
+      phase: "removed";
+      product: Pick<Product, "id" | "title">;
+      /** "gone": it was not online any more. Null when it was not deleted. */
+      outcome: "deleted" | "gone" | null;
+      /** Can come with "deleted" too, when saving that failed. */
       error: string | null;
     };
 

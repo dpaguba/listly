@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { hasAdToDelete } from "../ads";
 import { messageOf, readUser } from "../api";
 import { berlinDate, FIRST_DAY, parseDay, saleDay, writeDay } from "../dates";
 import { formatAmount, formatEuros, parsePrice } from "../money";
@@ -7,7 +8,7 @@ import { SALE_PLATFORM_LABELS, type Product, type SaleInput, type SalePlatform }
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateField } from "./DateField";
 import { Dropdown } from "./Dropdown";
-import { TextField } from "./Field";
+import { Checkbox, TextField } from "./Field";
 import { Modal } from "./Modal";
 
 const PLATFORM_OPTIONS = (Object.keys(SALE_PLATFORM_LABELS) as SalePlatform[]).map((value) => ({
@@ -18,7 +19,7 @@ const PLATFORM_OPTIONS = (Object.keys(SALE_PLATFORM_LABELS) as SalePlatform[]).m
 interface SoldDialogProps {
   product: Product;
   /** Rejects with the reason when the sale was not saved. */
-  onSave: (sale: SaleInput) => Promise<void>;
+  onSave: (sale: SaleInput, deleteAd: boolean) => Promise<void>;
   onCancel: () => void;
   /** Whether something was entered that is not saved. */
   onDirty: (dirty: boolean) => void;
@@ -54,6 +55,8 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
   /** A mouse button went down and has not become a click yet. */
   const pressing = useRef(false);
   const dateLeft = useRef(false);
+  const [deleteAd, setDeleteAd] = useState(true);
+  const canDeleteAd = !editing && hasAdToDelete(product);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** The question whether to drop what was entered. */
@@ -136,7 +139,7 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
     setError(null);
     setSaving(true);
     try {
-      await onSave(sale);
+      await onSave(sale, canDeleteAd && deleteAd);
     } catch (failure) {
       setError(messageOf(failure));
       setSaving(false);
@@ -199,6 +202,11 @@ export function SoldDialog({ product, onSave, onCancel, onDirty }: SoldDialogPro
               })}
             />
           </div>
+          {canDeleteAd && (
+            <Checkbox checked={deleteAd} onChange={setDeleteAd}>
+              Delete the ad on Kleinanzeigen
+            </Checkbox>
+          )}
           {error && (
             <div className="error" role="alert">
               {error}

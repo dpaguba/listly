@@ -4,14 +4,15 @@ import { watchDeletion } from "./api";
 import { CacheProvider, createCache } from "./cache";
 import { Banner, type BannerMessage } from "./components/Banner";
 import { ConfirmDialog } from "./components/ConfirmDialog";
-import { DeleteAllDialog } from "./components/DeleteAllDialog";
-import { Icon, Mark } from "./components/Icon";
+import { DeletionNotice } from "./components/DeletionNotice";
+import { Icon, Mark, type IconName } from "./components/Icon";
 import { Link } from "./components/Link";
 import { Onboarding } from "./components/Onboarding";
 import { forgetOnboarding, onboardingDone } from "./onboarding";
 import { hasUnsaved, leaveQuestion, pendingSaves, setLeaving, whenIdle } from "./pending";
 import { goBack, navigate, scrollOf, setGuard, usePlace, type Place } from "./router";
 import { productPath, routeOf } from "./routes";
+import { Ads } from "./screens/Ads";
 import { GuideScreen } from "./screens/Guide";
 import { List } from "./screens/List";
 import { NewProduct } from "./screens/New";
@@ -20,12 +21,14 @@ import { Sales } from "./screens/Sales";
 import { SettingsScreen } from "./screens/Settings";
 import type { DeletionState } from "./types";
 
-const NAVIGATION = [
+/** `short` is shown where the full label does not fit. */
+const NAVIGATION: { path: string; label: string; short?: string; icon: IconName }[] = [
   { path: "/", label: "Products", icon: "grid" },
   { path: "/sales", label: "Sales", icon: "chart" },
-  { path: "/guide", label: "How it works", icon: "help" },
+  { path: "/ads", label: "Ads", icon: "ads" },
+  { path: "/guide", label: "How it works", short: "Guide", icon: "help" },
   { path: "/settings", label: "Settings", icon: "settings" },
-] as const;
+];
 
 export function App() {
   const place = usePlace();
@@ -109,10 +112,15 @@ export function App() {
           Listly
         </Link>
         <nav aria-label="Main">
-          {NAVIGATION.map(({ path, label, icon }) => (
+          {NAVIGATION.map(({ path, label, short, icon }) => (
             <Link key={path} href={path} aria-current={path === place.path ? "page" : undefined}>
               <Icon name={icon} />
-              {label}
+              <span className={short && "long"}>{label}</span>
+              {short && (
+                <span className="short" aria-hidden="true">
+                  {short}
+                </span>
+              )}
             </Link>
           ))}
         </nav>
@@ -136,11 +144,13 @@ export function App() {
           />
         )}
 
-        <DeleteAllDialog state={deletion} />
+        <DeletionNotice state={deletion} onAds={route.screen === "ads"} />
 
         {route.screen === "list" && <List onOpen={open} />}
 
         {route.screen === "sales" && <Sales onOpen={open} />}
+
+        {route.screen === "ads" && <Ads state={deletion} />}
 
         {route.screen === "new" && (
           <NewProduct
@@ -164,6 +174,7 @@ export function App() {
           <ProductPage
             key={route.id}
             id={route.id}
+            removingAd={deletion.phase === "removing" && deletion.product.id === route.id}
             onBack={back}
             onGone={() => void navigate("/", { replace: true, force: true })}
             onMissing={() => {

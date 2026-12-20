@@ -150,9 +150,18 @@ export function loadAccountAds(): Promise<unknown> {
   return request("POST", "/kleinanzeigen/deletion/list");
 }
 
-/** Deletes these ads for good, if the typed number is right and the account still has exactly them. */
-export function deleteAccountAds(count: number, adIds: string[]): Promise<unknown> {
-  return request("POST", "/kleinanzeigen/deletion/start", { count, ad_ids: adIds });
+/** Deletes the chosen ads for good, if the account still has exactly the shown ones. */
+export function deleteAccountAds(shownIds: string[], chosenIds: string[]): Promise<unknown> {
+  return request("POST", "/kleinanzeigen/deletion/start", {
+    count: chosenIds.length,
+    ad_ids: shownIds,
+    chosen_ids: chosenIds,
+  });
+}
+
+/** Resolves once the deletion of the product's ad has begun. The rest comes through `watchDeletion`. */
+export function deleteAd(id: string): Promise<unknown> {
+  return request("POST", `/products/${id}/listings/kleinanzeigen/delete-ad`);
 }
 
 export function stopDeletion(): Promise<void> {

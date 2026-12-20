@@ -19,6 +19,8 @@ interface PlatformBlockProps {
   onPublish: () => void;
   onConfirm: (online: boolean) => void;
   onTakenDown: () => void;
+  /** Only when Listly can delete the ad itself. */
+  onDeleteAd?: () => void;
 }
 
 export function PlatformBlock({
@@ -31,8 +33,10 @@ export function PlatformBlock({
   onPublish,
   onConfirm,
   onTakenDown,
+  onDeleteAd,
 }: PlatformBlockProps) {
   const [askTakenDown, setAskTakenDown] = useState(false);
+  const [askDelete, setAskDelete] = useState(false);
   const name = PLATFORM_LABELS[platform];
   const status = listing?.status;
   const url = listing?.external_url;
@@ -71,6 +75,25 @@ export function PlatformBlock({
             </button>
           </div>
         </div>
+      )}
+
+      {onDeleteAd && (
+        <button className="danger" onClick={() => setAskDelete(true)} disabled={disabled}>
+          Delete the ad
+        </button>
+      )}
+
+      {onDeleteAd && askDelete && (
+        <ConfirmDialog
+          title="Delete the ad?"
+          message={`Listly deletes the ad on ${name}. It cannot be undone.`}
+          confirmLabel="Yes, delete"
+          onConfirm={() => {
+            setAskDelete(false);
+            onDeleteAd();
+          }}
+          onCancel={() => setAskDelete(false)}
+        />
       )}
 
       {status === "published" && askTakenDown && (

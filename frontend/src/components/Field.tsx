@@ -25,7 +25,7 @@ export function FieldError({ id, error }: { id: string; error: string | null | u
 
 interface TextFieldProps extends FieldBaseProps {
   /** Which keys a phone offers. */
-  inputMode?: "text" | "decimal" | "numeric";
+  inputMode?: "text" | "decimal";
   value: string;
   onChange: (value: string) => void;
   /** The field was left, but not by the question before leaving the screen. */
@@ -115,12 +115,13 @@ export function TextArea({
 interface CheckboxProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
+  className?: string;
   children: ReactNode;
 }
 
-export function Checkbox({ checked, onChange, children }: CheckboxProps) {
+export function Checkbox({ checked, onChange, className = "", children }: CheckboxProps) {
   return (
-    <label className="checkbox">
+    <label className={`checkbox ${className}`}>
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       {children}
     </label>

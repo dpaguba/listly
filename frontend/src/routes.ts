@@ -3,6 +3,7 @@ export type Route =
   | { screen: "list" }
   | { screen: "new" }
   | { screen: "sales" }
+  | { screen: "ads" }
   | { screen: "settings" }
   | { screen: "guide" }
   | { screen: "product"; id: string };
@@ -11,6 +12,7 @@ const SCREENS = {
   "/": "list",
   "/new": "new",
   "/sales": "sales",
+  "/ads": "ads",
   "/settings": "settings",
   "/guide": "guide",
 } as const;

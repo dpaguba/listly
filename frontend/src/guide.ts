@@ -119,11 +119,12 @@ export const GUIDE_NOTES: GuideNote[] = [
     ],
   },
   {
-    title: "Clearing the Kleinanzeigen account",
+    title: "Deleting Kleinanzeigen ads",
     body: [
-      "Show all ads in Settings lists everything in the shared account. After you type the number of ads, Listly deletes them one by one and stops at the first problem. It cannot be undone, so tell the other person first.",
+      "When you record a sale, Listly can delete the ad on Kleinanzeigen too. If that did not work, press Delete the ad on the product page.",
+      "Ads lists everything in the shared account. Choose some or all of them. Listly deletes them one by one and stops at the first problem. It cannot be undone, so tell the other person first.",
       "Ads marked as sold on Kleinanzeigen have no delete button there. Listly shows them apart, remove them yourself.",
-      "The products stay and can be published again. If Listly found no product for an ad, press Taken down on its page yourself.",
+      "The products stay in Listly. If Listly found no product for an ad, press Taken down on its page yourself.",
     ],
   },
 ];

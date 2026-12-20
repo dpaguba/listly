@@ -595,7 +595,7 @@ textarea[readonly] {
   text-decoration: none;
   white-space: nowrap;
 }
-.topbar nav .icon {
+.topbar nav :is(.icon, .short) {
   display: none;
 }
 .topbar nav a:is(:hover, :focus-visible) {
@@ -735,6 +735,28 @@ textarea[readonly] {
 }
 .toasts .banner[data-seen] {
   animation: none;
+}
+
+/* What goes on for a while. It has a place of its own, so that it covers nothing at the top of a page. */
+.notice {
+  position: sticky;
+  z-index: 6;
+  top: 76px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--control);
+  margin: 0 auto var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--raised);
+  font-size: var(--text-s);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow-high);
 }
 
 .empty {
@@ -1298,6 +1320,9 @@ textarea[readonly] {
 .settings .panel + .panel {
   margin-top: 0;
 }
+.settings .field {
+  width: min(320px, 100%);
+}
 .settings .platform-block + .platform-block {
   border-top: 0;
 }
@@ -1348,35 +1373,8 @@ textarea[readonly] {
   display: block;
   margin: 0;
 }
-.sale-fields + .error {
+.sale-dialog :is(.checkbox, .error) {
   margin-bottom: var(--space-4);
-}
-
-.delete-all {
-  margin-bottom: var(--space-6);
-  border-color: var(--danger);
-  scroll-margin-top: 88px;
-}
-.delete-all table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-s);
-}
-.delete-all :is(th, td) {
-  padding: var(--space-2);
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.delete-all :is(th, td):nth-child(2) {
-  white-space: nowrap;
-}
-.ad-list {
-  max-height: 320px;
-  overflow: auto;
-}
-.delete-all .field {
-  max-width: 320px;
 }
 
 /* ---------- New product ---------- */
@@ -1595,6 +1593,52 @@ textarea[readonly] {
 .sales-list .price.muted {
   font-weight: 400;
   font-size: var(--text-s);
+}
+
+/* ---------- Ads ---------- */
+
+.ads-tools {
+  position: sticky;
+  z-index: 5;
+  top: 64px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.ads-tools .danger {
+  margin-left: auto;
+}
+.ad-section {
+  margin-top: var(--space-6);
+}
+.ad-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2);
+  border-radius: var(--radius-m);
+  font-size: var(--text-m);
+}
+.ad-row.checkbox {
+  grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) 48px;
+}
+.ad-row.checkbox:is(:hover, :focus-within) {
+  background: var(--raised);
+}
+.ad-row .details {
+  overflow-wrap: anywhere;
+}
+.ad-row .details > :first-child:not(:last-child) {
+  flex: 0 0 150px;
+}
+.ad-row .details > :last-child {
+  flex: 1;
 }
 
 /* ---------- Guide ---------- */
@@ -1866,9 +1910,6 @@ textarea[readonly] {
     grid-row: 1;
     grid-column: 1;
   }
-  .settings .panel > .field-grid {
-    justify-self: stretch;
-  }
 
   .guide-columns {
     display: grid;
@@ -1937,6 +1978,39 @@ textarea[readonly] {
     width: 22px;
     height: 22px;
   }
+  .topbar nav .short {
+    display: inline;
+  }
+  .topbar nav .long {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ads-tools {
+    top: 60px;
+    column-gap: var(--space-2);
+  }
+  .ads-tools button {
+    padding: 0 var(--space-3);
+  }
+  .ad-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .ad-row.checkbox {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+  }
+  .ad-row .details {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .ad-row.checkbox .details {
+    grid-column: 2 / -1;
+  }
+  .ad-row .details > :first-child:not(:last-child),
+  .ad-row .details > :last-child {
+    flex: none;
+    max-width: 100%;
+  }
   .container {
     padding: var(--space-5) var(--space-4) calc(var(--tabs) + var(--space-6));
   }
@@ -1981,9 +2055,6 @@ textarea[readonly] {
   }
   .field-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .settings .field-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
   .sale-fields {
     column-gap: var(--space-3);

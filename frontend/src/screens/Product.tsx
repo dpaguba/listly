@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
+import { hasAdToDelete } from "../ads";
 import {
   applyClaudeDraft,
   confirmListing,
+  deleteAd,
   markTakenDown,
   messageOf,
   openPhotoFolder,
@@ -114,11 +116,19 @@ interface ProductScreenProps {
   product: Product;
   /** The product was remembered from another screen, so it is read again behind the scenes. */
   remembered?: boolean;
+  /** Its ad is being deleted right now. */
+  removingAd?: boolean;
   onBack: () => void;
   onGone: () => void;
 }
 
-export function ProductScreen({ product: initial, remembered = false, onBack, onGone }: ProductScreenProps) {
+export function ProductScreen({
+  product: initial,
+  remembered = false,
+  removingAd = false,
+  onBack,
+  onGone,
+}: ProductScreenProps) {
   const cache = useCache();
   /** Always as saved. What the person types lives in `edits` until it is saved too, so that a
    * fresh read can replace the product at any moment. */
@@ -189,7 +199,7 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
   };
 
   /** The dialog shows why it failed and keeps what was entered. */
-  const saveSale = (sale: SaleInput) =>
+  const saveSale = (sale: SaleInput, withAd: boolean) =>
     inOrder(async () => {
       try {
         showSaved(await recordSale(id, sale));
@@ -199,6 +209,12 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
         throw error;
       }
       closeSale();
+      if (!withAd) return;
+      try {
+        await deleteAd(id);
+      } catch (error) {
+        setMessage({ kind: "err", text: `The sale is saved, but the ad was not deleted. ${messageOf(error)}` });
+      }
     });
 
   const dropEdit = (name: FieldName) => {
@@ -410,6 +426,12 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
       return null;
     });
 
+  const removeAd = () =>
+    changeListing(async () => {
+      await deleteAd(id);
+      return null;
+    });
+
   const release = () => {
     setConfirmRelease(false);
     return changeListing(() => releaseClaim(id));
@@ -489,7 +511,7 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
 
           {product.status === "discarded" && <p>Thrown away without a sale. It stays here as a record.</p>}
           {product.status === "sold" && <p>{describeSale(product.sale)}</p>}
-          {product.status === "sold" && <TakeDownReminder product={product} />}
+          {product.status === "sold" && <TakeDownReminder product={product} removingAd={removingAd} />}
 
           <div className="actions">
             <button
@@ -520,11 +542,16 @@ export function ProductScreen({ product: initial, remembered = false, onBack, on
               listing={product.listings.find((listing) => listing.platform === platform)}
               progress={product.publishing?.platform === platform ? product.publishing : null}
               canPublish={canPublish}
-              disabled={isBusy || product.claim !== null}
+              disabled={isBusy || product.claim !== null || (removingAd && platform === "kleinanzeigen")}
               suggested={step === "publish" && platform === "kleinanzeigen"}
               onPublish={() => publish(platform)}
               onConfirm={(online) => changeListing(() => confirmListing(id, platform, online))}
               onTakenDown={() => changeListing(() => markTakenDown(id, platform))}
+              onDeleteAd={
+                platform === "kleinanzeigen" && product.status === "sold" && hasAdToDelete(product)
+                  ? removeAd
+                  : undefined
+              }
             />
           ))}
           {publishable && stopBeforeSubmit !== null && (
@@ -671,13 +698,19 @@ const STEP_TEXTS: Partial<Record<Step, { title: string; text: string }>> = {
   sell: { title: "Online", text: "When it is sold, record the price you really got." },
 };
 
-/** Listly never removes a listing itself, so a sold product stays online until a person does. */
-function TakeDownReminder({ product }: { product: Product }) {
-  const online = product.listings.filter(({ status }) => status === "published" || status === "check");
+/** A sold product can still be online: Listly deletes only on Kleinanzeigen, and that can fail. */
+function TakeDownReminder({ product, removingAd }: { product: Product; removingAd: boolean }) {
+  const online = product.listings.filter(
+    ({ platform, status }) =>
+      (status === "published" || status === "check") && !(removingAd && platform === "kleinanzeigen"),
+  );
   if (online.length === 0) return null;
   return (
     <div className="reminder" role="note" aria-label="Take the listing down">
-      <strong>Take the listing down.</strong> Remove it on the platform, then press Taken down.
+      <strong>Take the listing down.</strong>{" "}
+      {hasAdToDelete(product) && !removingAd
+        ? "Press Delete the ad, or remove it on the platform and press Taken down."
+        : "Remove it on the platform, then press Taken down."}
       <ul>
         {online.map(({ platform, status }) => (
           <li key={platform}>

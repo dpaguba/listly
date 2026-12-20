@@ -9,6 +9,8 @@ import { ProductScreen } from "./Product";
 
 interface ProductPageProps {
   id: string;
+  /** Its ad is being deleted right now. */
+  removingAd: boolean;
   onBack: () => void;
   onGone: () => void;
   /** There is no such product, or not any more. */
@@ -16,7 +18,7 @@ interface ProductPageProps {
 }
 
 /** Opens a product at once when another screen has shown it already, else once it is read. */
-export function ProductPage({ id, onBack, onGone, onMissing }: ProductPageProps) {
+export function ProductPage({ id, removingAd, onBack, onGone, onMissing }: ProductPageProps) {
   const cache = useCache();
   const [remembered] = useState(() => cache.product(id));
   const [product, setProduct] = useState(remembered);
@@ -44,7 +46,15 @@ export function ProductPage({ id, onBack, onGone, onMissing }: ProductPageProps)
   }, [id, attempt]);
 
   if (product) {
-    return <ProductScreen product={product} remembered={remembered !== null} onBack={onBack} onGone={onGone} />;
+    return (
+      <ProductScreen
+        product={product}
+        remembered={remembered !== null}
+        removingAd={removingAd}
+        onBack={onBack}
+        onGone={onGone}
+      />
+    );
   }
   if (!error) return <ProductSkeleton onBack={onBack} />;
   return (
