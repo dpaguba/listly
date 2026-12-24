@@ -5,23 +5,20 @@ For the person, or the Claude session, that sets up Listly on the second compute
 ## State on 30 December 2026
 
 - Listly is meant to run on Windows, and the code avoids anything that exists only on macOS. **It has never been started on Windows.**
-- On macOS the typecheck and all 1245 tests pass (828 server, 417 page).
-- CI is set up for Windows, but it has not run for this version: the branch `feat/web-notion` was not on GitHub. The last runs of the older version did not start because of the billing limit of the GitHub account.
+- On macOS the typecheck and all 1393 tests pass (930 server, 463 page).
+- CI is set up for Windows, but look at the Actions tab of the repository first: earlier runs did not start because of the billing limit of the GitHub account.
 - Products, photos and sales are already shared. They live in Notion, and nothing has to be copied from the Mac.
 
 ## Before you sit down at the Windows computer
 
-On the Mac, or on the web:
-
-1. Put `feat/web-notion` on GitHub. `main` there still holds the old Tauri app, so either merge the branch or clone it by name.
-2. Follow "The owner does this first" in [README section 3](../README.md#3-setup-for-the-second-person): repository access, Notion guest, and the values for `.env` through a password manager.
+On the Mac, or on the web: follow "The owner does this first" in [README section 3](../README.md#3-setup-for-the-second-person): repository access, Notion guest, and the values for `.env` through a password manager.
 
 ## Set up
 
-Follow README sections 1, 3, 4 and 5. If the branch is not merged yet, clone it like this:
+Follow README sections 1, 3, 4 and 5. In short:
 
 ```
-git clone -b feat/web-notion <repository address> listly
+git clone <repository address> listly
 cd listly
 npm ci
 ```
@@ -50,7 +47,7 @@ Stop at the first step that fails and fix it before going on. Steps 1 to 6 put n
 
 Then publish one real product, still with **Stop before submitting** on.
 
-Do not try **Delete all Kleinanzeigen ads** as a test. It deletes every ad of the shared account.
+Do not delete anything on the **Ads** page as a test. The ads there are the real ones of the shared account.
 
 ## Where to look when a step fails
 

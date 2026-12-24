@@ -67,7 +67,7 @@ The built files in `/assets/` carry a hash in their name and are kept for good t
 
 ### Addresses
 
-`/` (with `?status=`, `?q=`, `?sort=`), `/products/<id>`, `/new`, `/sales?year=`, `/guide` and `/settings`. The server answers every other path without a file extension with the page.
+`/` (with `?status=`, `?q=`, `?sort=`), `/products/<id>`, `/new`, `/sales?year=`, `/ads`, `/guide` and `/settings`. The server answers every other path without a file extension with the page.
 
 `router.ts` asks its guard before a screen is replaced, also for the browser's Back button: the address goes back to the shown screen while the question is open or a save is running.
 
@@ -177,7 +177,7 @@ To check selectors against the real site **without submitting**:
 4. Compare the form with the product, then **close the tab without pressing the site's button**.
 5. The listing now shows "check by hand". Answer **It is not online**.
 
-Then update the fixtures in `server/test/fixtures/browser/` and the tests with what changed. There is no safe way to try the account deletion on the real site: stop at the list and press Cancel.
+Then update the fixtures in `server/test/fixtures/browser/` and the tests with what changed. There is no safe way to try the account deletion on the real site: stop at the list.
 
 ## CI
 

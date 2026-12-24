@@ -179,7 +179,8 @@ For things you got rid of without selling them. Take the listing down first if t
 
 1. Press **Sold**.
 2. Type the price you really got (`0` means given away). Check date, platform and seller, then **Save**. The date is written as `05.03.2026`, or chosen in the calendar behind the button.
-3. Remove the listing on the platform yourself and press **Taken down**. Listly reminds you.
+3. If the product is on Kleinanzeigen, leave **Delete the ad on Kleinanzeigen** switched on. Listly then opens its Chrome window, looks whether the ad is still there and deletes it. If that fails, the sale is saved all the same, and **Delete the ad** on the product's page tries again.
+4. On Vinted, remove the listing yourself and press **Taken down**. Listly reminds you.
 
 **Edit sale** corrects a mistake. Only what you change there is saved. The **Sales** page shows totals per month and year.
 
@@ -191,12 +192,12 @@ By default Listly fills in the form **and submits it**. With **Stop before submi
 - Keep it on for **Vinted**. Listly fills in only the photos, title, description and price there. Set the category, size, condition, brand and colour by hand before you submit.
 - If you close the tab without submitting, the listing shows "check by hand". Answer **It is not online**.
 
-## 8. Delete all Kleinanzeigen ads
+## 8. Delete Kleinanzeigen ads
 
-This deletes **every ad of the whole shared account**, also ads made without Listly. **It cannot be undone.** Tell the other person before you start. Products, texts and photos stay in Listly.
+The list shows **every ad of the whole shared account**, also ads made without Listly. **A deleted ad cannot be restored.** Tell the other person before you start. Products, texts and photos stay in Listly.
 
-- In the page: **Settings**, then **Show all ads**. Nothing is deleted yet. Read the list, type the number of ads and press **Delete all ads**.
-- In the terminal: `npm run delete:ka` does the same and asks for the number. Close Listly's Chrome window first.
+- In the page: **Ads**, then **Read the ads**. Nothing is deleted yet. Tick the ads, or press **Select all** or **Select sold**, then press **Delete** and confirm.
+- In the terminal: `npm run delete:ka` deletes all of them and asks for their number first. Close Listly's Chrome window first.
 
 To stop a running deletion, press **Stop** in the page or `Ctrl+C` in the terminal of `npm run delete:ka`. The ad being deleted is finished first. Ads already deleted stay deleted.
 
