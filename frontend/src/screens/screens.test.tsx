@@ -10,8 +10,8 @@ let productChanged: (productId: string | null) => void = () => {};
 const api = {
   applyClaudeDraft: vi.fn(),
   confirmListing: vi.fn(),
+  deleteAd: vi.fn(),
   finishSignIn: vi.fn(),
-  loadAccountAds: vi.fn(),
   markTakenDown: vi.fn(),
   openSignIn: vi.fn(),
   readUser: vi.fn(),
@@ -752,19 +752,21 @@ describe("publishing", () => {
 });
 
 describe("the settings", () => {
+  const postalCode = () => screen.getByLabelText(/^Postal code/);
+
   it("shows the warning about a damaged file until something is saved", async () => {
     api.readSettings.mockResolvedValue({ settings: SETTINGS, warning: "The settings file is damaged", damaged: true });
     render(<SettingsScreen />);
     expect(await screen.findByRole("alert")).toHaveTextContent("The settings file is damaged");
 
-    await userEvent.click(screen.getByLabelText("City"));
+    await userEvent.click(postalCode());
     await userEvent.tab();
     expect(api.writeSettings).not.toHaveBeenCalled();
 
-    await userEvent.type(screen.getByLabelText("City"), "Berlin");
+    await userEvent.type(postalCode(), "10115");
     await userEvent.tab();
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(api.writeSettings).toHaveBeenCalledWith({ ...SETTINGS, seller_city: "Berlin" });
+    expect(api.writeSettings).toHaveBeenCalledWith({ ...SETTINGS, seller_postal_code: "10115" });
   });
 
   it("switches the two publishing options, both off at first", async () => {
@@ -781,7 +783,7 @@ describe("the settings", () => {
 
   it("shows no warning on a first start and no currency", async () => {
     render(<SettingsScreen />);
-    await screen.findByLabelText("City");
+    await screen.findByLabelText(/^Postal code/);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/currency/i)).not.toBeInTheDocument();
   });
@@ -805,14 +807,14 @@ describe("the settings", () => {
   it("keeps the text after a failed save", async () => {
     api.writeSettings.mockRejectedValue(new Error("disk full"));
     render(<SettingsScreen />);
-    const city = await screen.findByLabelText("City");
-    await userEvent.type(city, "Berlin");
+    const code = await screen.findByLabelText(/^Postal code/);
+    await userEvent.type(code, "10115");
     await userEvent.tab();
     expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
-    expect(city).toHaveValue("Berlin");
+    expect(code).toHaveValue("10115");
     expect(hasUnsaved()).toBe(true);
 
-    await userEvent.clear(city);
+    await userEvent.clear(code);
     await userEvent.tab();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(hasUnsaved()).toBe(false);
@@ -890,28 +892,27 @@ describe("the settings", () => {
     });
   });
 
-  it("asks for the list of all Kleinanzeigen ads, and says why that is refused", async () => {
-    render(<SettingsScreen />);
-    const show = await screen.findByRole("button", { name: "Show all ads" });
-    await userEvent.click(show);
-    expect(api.loadAccountAds).toHaveBeenCalledOnce();
-    expect(await screen.findByRole("status")).toHaveTextContent(/top of the page/);
-    api.loadAccountAds.mockRejectedValueOnce(new Error("This product is being published by Mia."));
-    await userEvent.click(show);
-    expect(await screen.findByRole("alert")).toHaveTextContent("published by Mia");
-  });
-
-  it("does not wipe a field typed in while another one is being saved", async () => {
+  it("does not wipe a field typed in while something else is being saved", async () => {
     let finish!: () => void;
     api.writeSettings.mockImplementationOnce(
       (settings: Settings) => new Promise((resolve) => (finish = () => resolve({ settings, warning: null, damaged: false }))),
     );
     render(<SettingsScreen />);
-    await userEvent.type(await screen.findByLabelText(/postal code/i), "10115");
-    await userEvent.tab();
-    await userEvent.type(screen.getByLabelText("City"), "Dort");
+    await userEvent.click(await screen.findByRole("checkbox", { name: /^Offer Direkt kaufen/ }));
+    await userEvent.type(postalCode(), "441");
     await act(async () => finish());
-    expect(screen.getByLabelText("City")).toHaveValue("Dort");
+    expect(postalCode()).toHaveValue("441");
+  });
+
+  it("no longer asks for the city, and sends the stored one along", async () => {
+    const stored = { ...SETTINGS, seller_city: "Berlin" };
+    api.readSettings.mockResolvedValue({ settings: stored, warning: null, damaged: false });
+    render(<SettingsScreen />);
+    await screen.findByLabelText(/^Postal code/);
+    expect(screen.queryByLabelText("City")).not.toBeInTheDocument();
+    await userEvent.type(postalCode(), "10115");
+    await userEvent.tab();
+    expect(api.writeSettings).toHaveBeenCalledWith({ ...stored, seller_postal_code: "10115" });
   });
 });
 
@@ -994,6 +995,79 @@ describe("selling", () => {
       "https://www.kleinanzeigen.de/s-anzeige/1",
     );
     expect(hasUnsaved()).toBe(false);
+  });
+
+  /** Sells a product with an ad on Kleinanzeigen. */
+  const sell = async () => {
+    openProduct(online("published"));
+    api.recordSale.mockImplementation(async () => (stored = { ...stored, status: "sold", sale: SALE }));
+    await userEvent.click(screen.getByRole("button", { name: "Sold" }));
+    await userEvent.type(screen.getByLabelText(/^Price you got/), "12,50");
+    return () => userEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+
+  it("deletes the ad after the sale is saved", async () => {
+    const save = await sell();
+    api.deleteAd.mockImplementation(async () => expect(stored.status).toBe("sold"));
+    await save();
+    expect(api.deleteAd).toHaveBeenCalledExactlyOnceWith("p1");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("leaves the ad alone when the person does not want that", async () => {
+    const save = await sell();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Delete the ad on Kleinanzeigen" }));
+    await save();
+    expect(api.recordSale).toHaveBeenCalledOnce();
+    expect(api.deleteAd).not.toHaveBeenCalled();
+  });
+
+  it("leaves the ad alone when the sale could not be saved", async () => {
+    const save = await sell();
+    api.recordSale.mockRejectedValue(new Error("Could not reach Notion."));
+    await save();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach Notion.");
+    expect(api.deleteAd).not.toHaveBeenCalled();
+  });
+
+  it("keeps the sale when the deletion is refused, and says why", async () => {
+    const save = await sell();
+    api.deleteAd.mockRejectedValue(new Error("Listly is still publishing a product."));
+    await save();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The sale is saved, but the ad was not deleted. Listly is still publishing a product.",
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(/^Sold for 12,50 €/)).toBeInTheDocument();
+    expect(hasUnsaved()).toBe(false);
+  });
+
+  it.each(["published", "check"] as const)("can delete the %s ad of a sold product later", async (status) => {
+    openProduct(online(status, { status: "sold", sale: SALE }));
+    api.deleteAd.mockRejectedValueOnce(new Error("Sign in to Kleinanzeigen first."));
+    await userEvent.click(screen.getByRole("button", { name: "Delete the ad" }));
+    expect(api.deleteAd).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
+    expect(api.deleteAd).toHaveBeenCalledExactlyOnceWith("p1");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sign in to Kleinanzeigen first.");
+    expect(screen.getByRole("button", { name: "Delete the ad" })).toBeEnabled();
+  });
+
+  it.each([
+    ["is not sold", online("published")],
+    ["has no link", online("published", { status: "sold", sale: SALE, listings: withListing({ status: "published" }).listings })],
+    ["is not online", product({ status: "sold", sale: SALE })],
+  ])("does not offer that for a product that %s", (_name, shown) => {
+    openProduct(shown);
+    expect(screen.queryByRole("button", { name: "Delete the ad" })).not.toBeInTheDocument();
+  });
+
+  it("waits and does not remind while the ad is being deleted", () => {
+    stored = online("published", { status: "sold", sale: SALE });
+    render(<ProductScreen product={stored} removingAd onBack={vi.fn()} onGone={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Delete the ad" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Taken down" })).toBeDisabled();
+    expect(reminder()).not.toBeInTheDocument();
   });
 
   it("stops reminding once the listing is taken down", async () => {

@@ -77,7 +77,13 @@ describe("the API layer", () => {
       [() => api.finishSignIn("vinted"), "POST", "/api/login/vinted/done"],
       [() => api.refreshCategories("vinted"), "POST", "/api/categories/vinted"],
       [() => api.loadAccountAds(), "POST", "/api/kleinanzeigen/deletion/list"],
-      [() => api.deleteAccountAds(1, ["11"]), "POST", "/api/kleinanzeigen/deletion/start", '{"count":1,"ad_ids":["11"]}'],
+      [
+        () => api.deleteAccountAds(["11", "22"], ["22"]),
+        "POST",
+        "/api/kleinanzeigen/deletion/start",
+        '{"count":1,"ad_ids":["11","22"],"chosen_ids":["22"]}',
+      ],
+      [() => api.deleteAd("p1"), "POST", "/api/products/p1/listings/kleinanzeigen/delete-ad"],
       [() => api.stopDeletion(), "POST", "/api/kleinanzeigen/deletion/stop"],
       [() => api.dismissDeletion(), "POST", "/api/kleinanzeigen/deletion/dismiss"],
     ];

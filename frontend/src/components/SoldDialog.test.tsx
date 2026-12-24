@@ -96,7 +96,7 @@ describe("a new sale", () => {
       date: "2027-01-01",
       platform: "vinted",
       sold_by: "Ben",
-    });
+    }, false);
   });
 
   it.each([
@@ -123,7 +123,7 @@ describe("a new sale", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/who sold it/i);
     await userEvent.type(seller(), "Mia");
     await save();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ platform: "other", sold_by: "Mia" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ platform: "other", sold_by: "Mia" }), false);
   });
 
   it.each(["05.03.0025", "31.12.1999"])("refuses the day %s, before 2000", async (day) => {
@@ -183,7 +183,7 @@ describe("a new sale", () => {
     await userEvent.tab();
     expect(date()).toHaveValue("05.03.2026");
     await save();
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ date: "2026-03-05" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ date: "2026-03-05" }), false);
   });
 
   it("shows why the server refused and keeps the input", async () => {
@@ -194,6 +194,36 @@ describe("a new sale", () => {
     await save();
     expect(await screen.findByRole("alert")).toHaveTextContent("published by Mia");
     expect(price()).toHaveValue("5");
+  });
+});
+
+describe("the ad of the sold product", () => {
+  const withAd = (status: Listing["status"], external_url: string | null, changes: Partial<Product> = {}) =>
+    product({ ...changes, listings: [{ ...listing("kleinanzeigen", status), external_url }, listing("vinted", "pending")] });
+  const URL = "https://www.kleinanzeigen.de/s-anzeige/1";
+  const box = () => screen.queryByRole("checkbox", { name: "Delete the ad on Kleinanzeigen" });
+
+  it.each(["published", "check"] as const)("is deleted when it is %s, unless that is switched off", (status) => {
+    open(withAd(status, URL));
+    expect(box()).toBeChecked();
+  });
+
+  it.each([
+    ["without a link", withAd("published", null)],
+    ["that is not online", withAd("failed", URL)],
+    ["of an earlier sale", withAd("published", URL, { status: "sold" })],
+  ])("is not mentioned %s", (_name, shown) => {
+    open(shown);
+    expect(box()).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("is part of what is saved: %s", async (wanted) => {
+    open(withAd("published", URL));
+    await vi.waitFor(() => expect(seller()).toHaveValue("Ben"));
+    await userEvent.type(price(), "5");
+    if (!wanted) await userEvent.click(box()!);
+    await save();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ price_cents: 500 }), wanted);
   });
 });
 
@@ -322,7 +352,7 @@ describe("a saved sale", () => {
     open(sold({ price_cents: 900, sold_at, platform: "other", sold_by: "Mia" }));
     expect(date()).toHaveValue("");
     await save();
-    expect(onSave).toHaveBeenCalledWith({ edit: true });
+    expect(onSave).toHaveBeenCalledWith({ edit: true }, false);
   });
 
   const SALE = { price_cents: 900, sold_at: "2025-12-31T22:30:00.000Z", platform: "other", sold_by: "Mia" } as const;
@@ -331,7 +361,7 @@ describe("a saved sale", () => {
     open(sold(SALE));
     await choose("Vinted");
     await save();
-    expect(onSave).toHaveBeenCalledWith({ edit: true, platform: "vinted" });
+    expect(onSave).toHaveBeenCalledWith({ edit: true, platform: "vinted" }, false);
   });
 
   it("does not count what was changed back", async () => {
@@ -341,7 +371,7 @@ describe("a saved sale", () => {
     await choose("Vinted");
     await choose("Other");
     await save();
-    expect(onSave).toHaveBeenCalledWith({ edit: true, price_cents: 1000 });
+    expect(onSave).toHaveBeenCalledWith({ edit: true, price_cents: 1000 }, false);
   });
 
   it("invents nothing that was never recorded", async () => {
@@ -350,7 +380,7 @@ describe("a saved sale", () => {
     expect(platform()).toHaveTextContent("Not recorded");
     expect(seller()).toHaveValue("");
     await save();
-    expect(onSave).toHaveBeenCalledWith({ edit: true });
+    expect(onSave).toHaveBeenCalledWith({ edit: true }, false);
     expect(api.readUser).not.toHaveBeenCalled();
   });
 });

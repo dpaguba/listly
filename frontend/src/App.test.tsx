@@ -69,14 +69,20 @@ describe("the navigation", () => {
 });
 
 describe("a running deletion", () => {
-  it("is shown on every screen, also after a reload", async () => {
+  const running = (deleted: number): DeletionState => ({ phase: "running", total: 12, deleted, stopping: false });
+
+  it("is told on every screen, also after a reload, and shown once on its own", async () => {
     render(<App />);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    act(() => deletionChanged({ phase: "running", total: 12, deleted: 3, stopping: false }));
-    expect(screen.getByRole("dialog", { name: "Delete all Kleinanzeigen ads" })).toHaveTextContent("3 of 12 deleted");
+    act(() => deletionChanged(running(3)));
+    expect(screen.getByRole("status")).toHaveTextContent("3 of 12 deleted");
     await userEvent.click(screen.getByRole("link", { name: "Sales" }));
-    act(() => deletionChanged({ phase: "running", total: 12, deleted: 4, stopping: false }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("4 of 12 deleted");
+    act(() => deletionChanged(running(4)));
+    expect(screen.getByRole("status")).toHaveTextContent("4 of 12 deleted");
+    await userEvent.click(screen.getByRole("link", { name: "Show" }));
+    expect(await screen.findByRole("heading", { name: "Ads" })).toBeInTheDocument();
+    expect(location.pathname).toBe("/ads");
+    expect(screen.getAllByText(/4 of 12 deleted/)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
 });
 
@@ -256,10 +262,10 @@ describe("a field that is being typed in when the screen is left", () => {
     {
       name: "the settings",
       path: "/settings",
-      field: async () => screen.findByLabelText("City"),
+      field: async () => screen.findByLabelText(/^Postal code/),
       typed: " typed",
       save: api.writeSettings,
-      saved: { settings: { ...SETTINGS, seller_city: " typed" }, warning: null, damaged: false } as unknown,
+      saved: { settings: { ...SETTINGS, seller_postal_code: " typed" }, warning: null, damaged: false } as unknown,
       error: "Not saved.",
     },
   ];
@@ -438,13 +444,13 @@ describe("input that is not saved", () => {
     api.writeSettings.mockReturnValueOnce(save.promise);
     render(<App />);
     await follow("Settings");
-    await userEvent.type(await screen.findByLabelText("City"), "Berlin");
+    await userEvent.type(await screen.findByLabelText(/^Postal code/), "10115");
     await follow("Products");
     await act(async () => save.fail(new Error("disk full")));
 
     await asked();
     await answer("Stay");
-    expect(screen.getByLabelText("City")).toHaveValue("Berlin");
+    expect(screen.getByLabelText(/^Postal code/)).toHaveValue("10115");
     expect(screen.getByRole("alert")).toHaveTextContent("disk full");
   });
 
@@ -453,10 +459,10 @@ describe("input that is not saved", () => {
     api.writeSettings.mockReturnValueOnce(save.promise);
     render(<App />);
     await follow("Settings");
-    await userEvent.type(await screen.findByLabelText("City"), "Berlin");
+    await userEvent.type(await screen.findByLabelText(/^Postal code/), "10115");
     await follow("Products");
     await act(async () =>
-      save.succeed({ settings: { ...SETTINGS, seller_city: "Berlin" }, warning: null, damaged: false }),
+      save.succeed({ settings: { ...SETTINGS, seller_postal_code: "10115" }, warning: null, damaged: false }),
     );
     await waitFor(() => expect(listShown()).toBe(true));
     expect(question()).not.toBeInTheDocument();
