@@ -250,6 +250,8 @@ describe("pathFor", () => {
 
 describe("thumbnails", () => {
   const large = () => blank(2000, 1500).jpeg().toBuffer();
+  // From the bytes: Windows does not delete a file that sharp still holds open.
+  const metadataOf = async (file: string) => sharp(await readFile(file)).metadata();
 
   it("are small square WebP files next to the photo, made once", async () => {
     const bytes = await large();
@@ -258,7 +260,7 @@ describe("thumbnails", () => {
     const files = await Promise.all([1, 2, 3].map(() => cache.thumbnailFor(product(item), item.key)));
     expect(new Set(files).size).toBe(1);
     expect(path.dirname(files[0]!)).toBe(path.resolve(dir));
-    expect(await sharp(files[0]!).metadata()).toMatchObject({ format: "webp", width: 560, height: 560 });
+    expect(await metadataOf(files[0]!)).toMatchObject({ format: "webp", width: 560, height: 560 });
     expect(await cache.thumbnailFor(product(item), item.key)).toBe(files[0]);
     expect(fetch).toHaveBeenCalledOnce();
     expect(await readdir(dir)).toHaveLength(2);
@@ -276,7 +278,7 @@ describe("thumbnails", () => {
   it("do not enlarge a small photo", async () => {
     const { cache } = setup();
     const item = photo("1.jpg");
-    expect(await sharp((await cache.thumbnailFor(product(item), item.key))!).metadata()).toMatchObject({ width: 8, height: 8 });
+    expect(await metadataOf((await cache.thumbnailFor(product(item), item.key))!)).toMatchObject({ width: 8, height: 8 });
   });
 
   it("exist only for photos of the product", async () => {
