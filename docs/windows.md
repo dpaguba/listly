@@ -4,9 +4,9 @@ For the person, or the Claude session, that sets up Listly on the second compute
 
 ## State on 30 December 2026
 
-- Listly is meant to run on Windows, and the code avoids anything that exists only on macOS. **It has never been started on Windows.**
+- Listly is meant to run on Windows, and the code avoids anything that exists only on macOS. **Nobody has used it on a Windows computer yet.**
 - On macOS the typecheck and all 1393 tests pass (930 server, 463 page).
-- CI is set up for Windows, but look at the Actions tab of the repository first: earlier runs did not start because of the billing limit of the GitHub account.
+- The typecheck and the tests also run on Windows in GitHub Actions. Look at the last run in the Actions tab first. They do not cover the real sites, Notion, signing in and Ctrl+C.
 - Products, photos and sales are already shared. They live in Notion, and nothing has to be copied from the Mac.
 
 ## Before you sit down at the Windows computer
