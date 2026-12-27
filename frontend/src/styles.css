@@ -307,6 +307,7 @@ textarea[readonly] {
 .checkbox input {
   appearance: none;
   display: grid;
+  place-items: center;
   flex: none;
   width: 22px;
   min-height: 0;
@@ -321,13 +322,12 @@ textarea[readonly] {
 }
 .checkbox input::before {
   content: "";
-  width: 12px;
-  height: 7px;
-  margin: 5px 4px;
+  width: 11px;
+  height: 6px;
   border: solid var(--on-accent);
-  border-width: 0 0 2.5px 2.5px;
+  border-width: 0 0 2px 2px;
   opacity: 0;
-  transform: rotate(-45deg) scale(0.5);
+  transform: translateY(-2px) rotate(-45deg) scale(0.5);
   transition:
     opacity var(--fast) var(--ease),
     transform var(--fast) var(--ease);
@@ -338,7 +338,7 @@ textarea[readonly] {
 }
 .checkbox input:checked::before {
   opacity: 1;
-  transform: rotate(-45deg);
+  transform: translateY(-2px) rotate(-45deg);
 }
 
 .field-grid {
@@ -1369,12 +1369,27 @@ textarea[readonly] {
 .sale-fields :is(label, .field-label) {
   align-self: end;
 }
-.sale-fields .field-hint {
-  display: block;
-  margin: 0;
+.modal.sale-dialog {
+  width: min(720px, calc(100vw - 32px));
+  padding: var(--space-6);
 }
-.sale-dialog :is(.checkbox, .error) {
-  margin-bottom: var(--space-4);
+.sale-dialog .sale-fields {
+  column-gap: var(--space-5);
+  margin-top: var(--space-5);
+}
+.sale-dialog .sale-fields .field {
+  margin-bottom: var(--space-5);
+}
+.sale-dialog .checkbox {
+  padding: var(--space-4);
+  border-radius: var(--radius-m);
+  background: var(--raised);
+}
+.sale-dialog .error {
+  margin-top: var(--space-4);
+}
+.sale-dialog .actions {
+  margin-top: var(--space-6);
 }
 
 /* ---------- New product ---------- */
@@ -1942,6 +1957,16 @@ textarea[readonly] {
 }
 
 @media (max-width: 720px) {
+  .modal.sale-dialog {
+    padding: var(--space-5);
+  }
+  .sale-dialog .sale-fields {
+    column-gap: var(--space-3);
+  }
+  .sale-fields .field-hint {
+    display: block;
+    margin: 0;
+  }
   :root {
     --tabs: calc(60px + env(safe-area-inset-bottom));
   }
