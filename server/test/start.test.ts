@@ -117,7 +117,7 @@ it("saves nothing when Notion refuses the token", async () => {
   expect(status).toBe(400);
   expect(body.error).toContain("does not accept the token");
   expect(await readdir(home).catch(() => [])).toEqual([]);
-  expect((await call("GET", "/api/setup")).body).toEqual({ needed: true });
+  expect((await call("GET", "/api/setup")).body).toMatchObject({ needed: true });
 });
 
 it("uses a complete .env as before, without a first screen and without a file", async () => {
@@ -125,7 +125,7 @@ it("uses a complete .env as before, without a first screen and without a file", 
   await running(run);
   expect(run.output).toContain("columns checked");
   expect((await call("GET", "/api/me")).body).toEqual({ user: "Alex", storage: "notion" });
-  expect((await call("GET", "/api/setup")).body).toEqual({ needed: false });
+  expect((await call("GET", "/api/setup")).body).toMatchObject({ needed: false });
   expect((await call("GET", "/api/settings")).body.settings.stop_before_submit).toBe(true);
   await expect(stat(file())).rejects.toThrow("ENOENT");
 });
@@ -174,6 +174,11 @@ it("opens the page only when asked to, and a second start opens that of the firs
   expect(third.output).toContain("already in use");
   expect(third.output).not.toMatch(/opened http|store opened/);
   expect((await call("GET", "/api/me")).status).toBe(200);
+
+  const fourth = start({ LISTLY_OPEN: "1", LISTLY_HOME: `${home} of somebody else` });
+  expect(await fourth.code).toBe(1);
+  expect(fourth.output).toContain("Another Listly is running");
+  expect(fourth.output).not.toMatch(/opened http|store opened/);
 });
 
 it("does not take another program at the port for Listly", async () => {

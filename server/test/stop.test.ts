@@ -48,3 +48,23 @@ it.skipIf(process.platform === "win32").each([
   expect(output.match(/is finished first/g)).toHaveLength(1);
   expect({ code, signal }).toEqual({ code: exitCode, signal: null });
 });
+
+/** Opens a terminal, runs the rest of its arguments in it and closes it during the first ad. */
+const TERMINAL = `
+import os, pty, sys
+pid, terminal = pty.fork()
+if pid == 0: os.execvp(sys.argv[1], sys.argv[1:])
+shown = b""
+while b"begin: remove 11" not in shown: shown += os.read(terminal, 1024)
+os.close(terminal)
+print(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+`;
+
+it.skipIf(process.platform === "win32")("ends without an error when its terminal is gone", async () => {
+  const args = ["-c", TERMINAL, process.execPath, "--import", "tsx", path.join("test", "processes", "server.ts")];
+  const child = spawn("python3", args, { cwd: SERVER, stdio: ["ignore", "pipe", "inherit"] });
+  let output = "";
+  child.stdout.on("data", (chunk) => (output += chunk));
+  await new Promise((resolve) => child.once("close", resolve));
+  expect(output.trim()).toBe("0");
+});

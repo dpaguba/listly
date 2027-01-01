@@ -33,7 +33,7 @@ beforeEach(async () => {
     recover,
     close,
   }) as unknown as Listly);
-  door = createFrontDoor({ port: PORT, devOrigins: [], frontend: dir, setup, save, open });
+  door = createFrontDoor({ port: PORT, instance: "this one", devOrigins: [], frontend: dir, setup, save, open });
 });
 afterEach(() => rm(dir, { recursive: true }));
 
@@ -49,7 +49,7 @@ const post = (json: unknown = LOCAL) => call("POST", "/api/setup", json);
 describe("before the setup", () => {
   it("tells that it is needed, and refuses the rest of the API", async () => {
     const answer = await call("GET", "/api/setup");
-    expect(await answer.json()).toEqual({ needed: true });
+    expect(await answer.json()).toEqual({ needed: true, instance: "this one" });
     expect(answer.headers.get("Cache-Control")).toBe("no-store");
     for (const [method, url] of [["GET", "/api/me"], ["POST", "/api/products"], ["GET", "/api/events"]] as const) {
       const response = await call(method, url, method === "POST" ? {} : undefined);
@@ -80,7 +80,7 @@ describe("the setup", () => {
     expect(recover).toHaveBeenCalledOnce();
     expect(await (await call("GET", "/api/me")).json()).toEqual({ user: "Alex" });
     expect(await (await call("GET", "/")).text()).toBe("page of the app");
-    expect(await (await call("GET", "/api/setup")).json()).toEqual({ needed: false });
+    expect(await (await call("GET", "/api/setup")).json()).toEqual({ needed: false, instance: "this one" });
   });
 
   it("happens once", async () => {
@@ -131,7 +131,7 @@ describe("the setup", () => {
     expect(await response.json()).toEqual({ error: "disk full" });
     expect(close).toHaveBeenCalledOnce();
     expect(recover).not.toHaveBeenCalled();
-    expect(await (await call("GET", "/api/setup")).json()).toEqual({ needed: true });
+    expect(await (await call("GET", "/api/setup")).json()).toEqual({ needed: true, instance: "this one" });
   });
 
   it("saves nothing when the storage cannot be opened", async () => {
@@ -148,7 +148,7 @@ describe("with a storage from the start", () => {
 
   it("is the app itself, and saves nothing", async () => {
     expect(await (await call("GET", "/api/me")).json()).toEqual({ user: "Alex" });
-    expect(await (await call("GET", "/api/setup")).json()).toEqual({ needed: false });
+    expect(await (await call("GET", "/api/setup")).json()).toEqual({ needed: false, instance: "this one" });
     expect((await post()).status).toBe(409);
     expect(setup).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
