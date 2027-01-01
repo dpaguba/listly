@@ -1,8 +1,18 @@
-# Listly 1.0.0
+# Listly 1.0.1
 
-The first public version. Listly helps you sell used things on Kleinanzeigen and Vinted: it keeps your products and photos, prepares a prompt for the German text, fills in the listing forms in Google Chrome and records your sales. It is free and runs on your own computer.
+Listly helps you sell used things on Kleinanzeigen and Vinted: it keeps your products and photos, prepares a prompt for the German text, fills in the listing forms in Google Chrome and records your sales. It is free and runs on your own computer.
 
 Listly is unofficial and not affiliated with Kleinanzeigen or Vinted. **Using it can get your account there restricted.** Vinted forbids external software tools without its permission, and the terms of Kleinanzeigen restrict automated access. Read [the rules of the platforms](https://github.com/dpaguba/listly#the-rules-of-the-platforms) and decide for yourself.
+
+## Fixed in 1.0.1
+
+- A change made while Listly fills in the form is no longer ignored: if the price, text, photos or settings changed, nothing is submitted. Switching on "Stop before submitting" at that moment works too.
+- The price type for Kleinanzeigen is now shown on the product page and can be changed there. A product with a price is no longer published as "Zu verschenken".
+- **Select sold** on the Ads page no longer picks another ad that only has the same title as a sold product.
+- A product without a title is no longer published under an earlier one.
+- More ways to write "no shipping" are understood, such as "Versand nicht möglich".
+
+To update, stop Listly, unpack the new zip and start it from there. Your products and settings stay.
 
 ## Download
 
@@ -10,9 +20,9 @@ You need macOS 13.5 or newer, or Windows 10 or 11, and [Google Chrome](https://w
 
 | Your computer | File |
 |---|---|
-| Mac with an Apple chip (M1 or newer) | `Listly-1.0.0-macos-arm64.zip` |
-| Mac with an Intel processor | `Listly-1.0.0-macos-x64.zip` |
-| Windows with an Intel or AMD processor | `Listly-1.0.0-windows-x64.zip` |
+| Mac with an Apple chip (M1 or newer) | `Listly-1.0.1-macos-arm64.zip` |
+| Mac with an Intel processor | `Listly-1.0.1-macos-x64.zip` |
+| Windows with an Intel or AMD processor | `Listly-1.0.1-windows-x64.zip` |
 
 "Source code" is for developers.
 
