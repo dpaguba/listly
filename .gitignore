@@ -5,6 +5,9 @@ target/
 node_modules/
 dist/
 
+# Built zips
+/release/
+
 # Local data: photos, database, browser sessions. Never commit.
 data/
 uploads/

@@ -1,10 +1,12 @@
 {
   "name": "listly",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "workspaces": [
     "server",
-    "frontend"
+    "frontend",
+    "scripts/release"
   ],
   "scripts": {
     "start": "npm run build -w frontend && npm run start -w server",
@@ -13,7 +15,9 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "setup:notion": "npm run setup:notion -w server --",
     "migrate": "npm run migrate -w server --",
-    "delete:ka": "npm run delete:ka -w server --"
+    "delete:ka": "npm run delete:ka -w server --",
+    "release:build": "npm run build -w scripts/release --",
+    "release:check": "npm run check -w scripts/release --"
   },
   "engines": {
     "node": ">=22.13"
