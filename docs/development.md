@@ -147,7 +147,7 @@ Run them in the root.
 
 ## Development mode
 
-`npm run dev` starts the server with `tsx watch` and Vite on <http://127.0.0.1:5183>. Open that address. Vite forwards `/api` to the server and reads `LISTLY_PORT` from `.env`. The port 5183 is written in both `frontend/vite.config.ts` and `server/src/index.ts`.
+`npm run dev` starts the server with `tsx watch` and Vite on <http://127.0.0.1:5183>. Open that address. Vite forwards `/api` to the server and reads `LISTLY_PORT` from `.env`. The port 5183 is written in both `frontend/vite.config.ts` and `server/src/start.ts`.
 
 Dev mode uses the same storage and the same browser profiles as `npm start` in this clone.
 
