@@ -40,7 +40,7 @@ The second person installs Listly on their own computer, enters **their own name
 
 **Each person signs in with their own Kleinanzeigen and Vinted account.** Do not share a sign-in: both platforms require you to keep your password secret, and a Kleinanzeigen account cannot be transferred. Agree on who lists which product.
 
-**The person who listed a product on Kleinanzeigen must also delete its ad.** Listly looks only in the account that is signed in on its own computer. If it does not find the ad there, it takes the ad for gone and marks the product as not listed, although the ad is still online. So when you record a sale of something the other person listed, switch off **Delete the ad on Kleinanzeigen** and tell them.
+**The person who listed a product on Kleinanzeigen must also delete its ad.** Listly looks only in the account that is signed in on its own computer. If it does not find the ad there, it says so and deletes nothing, and the product stays marked as listed. So when you record a sale of something the other person listed, switch off **Delete the ad on Kleinanzeigen** and tell them. Once the ad is offline, press **Taken down** on the product's page if it is still marked as listed.
 
 ## Work together
 

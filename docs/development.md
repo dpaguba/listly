@@ -196,7 +196,7 @@ With "stop before submitting" the claim is held while the tab is open, and Listl
 
 `deletion.ts` reads the whole account, compares it with the list the person saw and removes only the chosen ads, one at a time. After each one it reads the list again. The terminal command always chooses all.
 
-`POST /api/products/:id/listings/kleinanzeigen/delete-ad` deletes the ad of one product, for example after its sale. It goes only by the ad ID in the product's link, never by the title. An ad that is no longer in the account counts as gone, and the listing is cleared too.
+`POST /api/products/:id/listings/kleinanzeigen/delete-ad` deletes the ad of one product, for example after its sale. It goes only by the ad ID in the product's link, never by the title. An ad that is not in the signed-in account may be online in the account of the other person, so the listing stays as it is and the person is asked to look.
 
 - Nothing is deleted while a product has a claim for Kleinanzeigen. Notion's query can lag some seconds, so this is checked at the start and once more right before the first ad. The deletion of a single ad also reads its product again there. A claim that the query does not show by then is missed.
 - A deleted ad clears the listing of its product. A sold product keeps its status and its sale.
