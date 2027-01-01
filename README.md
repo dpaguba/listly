@@ -5,8 +5,6 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/dpaguba/listly/ci.yml?branch=main&label=CI)](https://github.com/dpaguba/listly/actions/workflows/ci.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
-[Deutsche Kurzfassung](README.de.md)
-
 Listly is a free program for people in Germany who sell many used things on Kleinanzeigen and Vinted. You add the photos once. Listly keeps the product, prepares a prompt so that Claude can write the German text, fills in the listing form in Google Chrome and records what you sold it for.
 
 It runs on your own Mac or Windows computer, and you use it in your web browser. There is no Listly account.
