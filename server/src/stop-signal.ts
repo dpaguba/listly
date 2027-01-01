@@ -7,9 +7,15 @@ export function onStopSignal(stop: () => Promise<void>): void {
   let stopping = false;
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.on(signal, () => {
+      if (signal === "SIGHUP") muteTerminal();
       if (stopping) return;
       stopping = true;
       stop().catch((error: Error) => console.error(messageFor(error)));
     });
   }
+}
+
+/** Writing to a terminal that is gone fails or never ends, and would take the unfinished work with it. */
+function muteTerminal(): void {
+  for (const stream of [process.stdout, process.stderr]) if (stream.isTTY) stream.write = () => true;
 }
