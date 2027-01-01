@@ -307,15 +307,15 @@ describe("the product screen", () => {
 
   it("shows and saves cents, with a comma too", async () => {
     openProduct(product({ price_cents: 1250 }));
-    expect(screen.getByLabelText(/price/i)).toHaveValue("12.5");
-    await retype(/price/i, "9,99");
+    expect(screen.getByLabelText("Price (€)")).toHaveValue("12.5");
+    await retype("Price (€)", "9,99");
     await userEvent.tab();
     await waitFor(() => expect(api.patchProduct).toHaveBeenCalledWith("p1", { price_cents: 999 }));
   });
 
   it("does not save a price that is not a number", async () => {
     openProduct();
-    const field = await retype(/price/i, "zwölf");
+    const field = await retype("Price (€)", "zwölf");
     await userEvent.tab();
     expect(await screen.findByRole("alert")).toHaveTextContent(/price/i);
     expect(field).toHaveValue("zwölf");
@@ -591,6 +591,27 @@ describe("the product screen", () => {
     expect(screen.queryByText("May be out of date")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the price type", () => {
+  const priceType = () => screen.getByRole("combobox", { name: "Price type (Kleinanzeigen)" });
+
+  it("is shown and changed for Kleinanzeigen", async () => {
+    stored = withListing({ price_type: "zu_verschenken" });
+    openProduct();
+    expect(priceType()).toHaveTextContent("Zu verschenken");
+    await userEvent.click(priceType());
+    expect(screen.getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["VB", "Festpreis", "Zu verschenken"]);
+    await userEvent.click(screen.getByRole("option", { name: "Festpreis" }));
+    expect(api.saveListing).toHaveBeenCalledWith("p1", "kleinanzeigen", { price_type: "festpreis" });
+    await waitFor(() => expect(priceType()).toHaveTextContent("Festpreis"));
+  });
+
+  it("is VB when none is stored, as in the form", () => {
+    stored = withListing({ price_type: null });
+    openProduct();
+    expect(priceType()).toHaveTextContent("VB");
   });
 });
 
