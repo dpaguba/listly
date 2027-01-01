@@ -1,6 +1,6 @@
 import { APIErrorCode, APIResponseError } from "@notionhq/client";
 import { databaseProperties } from "../src/notion/schema.js";
-import type { NotionApi } from "../src/notion/store.js";
+import type { SetupApi } from "../src/setup.js";
 
 type Json = Record<string, any>;
 
@@ -31,6 +31,10 @@ export class FakeNotion {
   readonly columns: Record<string, string> = Object.fromEntries(
     Object.entries(databaseProperties()).map(([name, config]) => [name, Object.keys(config)[0]!]),
   );
+  /** IDs of the data sources that exist. Null lets every ID name the one of this fake. */
+  sourceIds: string[] | null = null;
+  /** Databases by ID, with the IDs of their data sources. */
+  readonly databases = new Map<string, string[]>();
   /** Makes the next page or database call fail once. */
   failNext: Error | null = null;
 
@@ -59,6 +63,7 @@ export class FakeNotion {
     dataSources: {
       retrieve: async (args: Json) => {
         this.record("dataSources.retrieve", args);
+        if (this.sourceIds && !this.sourceIds.includes(args.data_source_id)) throw apiError(404, APIErrorCode.ObjectNotFound);
         const properties = Object.entries(this.columns).map(([name, type]) => [name, { name, type }]);
         return { object: "data_source", properties: Object.fromEntries(properties) };
       },
@@ -76,6 +81,19 @@ export class FakeNotion {
         };
       },
     },
+    databases: {
+      create: async (args: Json) => {
+        this.record("databases.create", args);
+        const id = `database-${++this.counter}`;
+        this.databases.set(id, [`source-${this.counter}`]);
+        this.sourceIds?.push(`source-${this.counter}`);
+        return this.database(id);
+      },
+      retrieve: async (args: Json) => {
+        this.record("databases.retrieve", args);
+        return this.database(args.database_id);
+      },
+    },
     fileUploads: {
       create: async (args: Json) => {
         this.calls.push({ method: "fileUploads.create", args });
@@ -88,7 +106,7 @@ export class FakeNotion {
         return { id: args.file_upload_id, status: "uploaded" };
       },
     },
-  } as unknown as NotionApi;
+  } as unknown as SetupApi;
 
   /** Adds a row the way a person would in Notion: only the given properties are filled. */
   addRow(properties: Json = {}, createdTime = "2026-12-01T10:00:00.000Z"): Json {
@@ -143,6 +161,12 @@ export class FakeNotion {
     const error = this.failNext;
     this.failNext = null;
     if (error) throw error;
+  }
+
+  private database(id: string): Json {
+    const sources = this.databases.get(id);
+    if (!sources) throw apiError(404, APIErrorCode.ObjectNotFound);
+    return { object: "database", id, title: [], data_sources: sources.map((source) => ({ id: source, name: "Listly" })) };
   }
 
   private row(id: string): Json {

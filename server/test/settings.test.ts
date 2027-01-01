@@ -25,6 +25,19 @@ describe("settings", () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
+  it("stops before submitting until something was saved, if asked to", async () => {
+    const settings = createSettings(file, { stopAtFirst: true });
+    expect(await settings.read()).toEqual({ settings: { ...DEFAULTS, stop_before_submit: true }, warning: null, damaged: false });
+    await settings.write(DEFAULTS);
+    expect((await settings.read()).settings).toEqual(DEFAULTS);
+  });
+
+  it.each(["{}", "{ broken"])("does not stop because of it once there is a file: %s", async (content) => {
+    await writeFile(file, content);
+    const { settings } = await createSettings(file, { stopAtFirst: true }).read();
+    expect(settings.stop_before_submit).toBe(false);
+  });
+
   it.each(["{ broken", "[]", '{"stop_before_submit": "yes"}'])(
     "gives the defaults and a warning for the damaged file %s, and leaves it alone",
     async (content) => {

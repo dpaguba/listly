@@ -6,8 +6,7 @@ import { deletion } from "./slow-deletion.js";
 runServer({
   app: new Hono(),
   port: 0,
-  deletion,
-  publisher: { stop: async () => console.log("publisher stopped") },
+  running: () => ({ deletion, publisher: { stop: async () => console.log("publisher stopped") } }),
   async onListening() {
     await deletion.load();
     await deletion.finished();

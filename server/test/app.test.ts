@@ -89,6 +89,7 @@ function startApp(port = PORT) {
     port,
     devOrigins: [DEV_ORIGIN],
     user: "Ben",
+    storage: "notion",
   });
 }
 
@@ -878,7 +879,7 @@ describe("sales", () => {
     (await store.create({ notes: null, photos: [], fields: { title: "Old", status: "sold" }, sale })).id;
 
   it("names the person at this computer", async () => {
-    expect(await (await call("GET", "/api/me")).json()).toEqual({ user: "Ben" });
+    expect(await (await call("GET", "/api/me")).json()).toEqual({ user: "Ben", storage: "notion" });
   });
 
   it.each(["draft", "ready", "published", "archived"] as const)("records the sale of a %s product", async (status) => {

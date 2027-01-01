@@ -35,4 +35,15 @@ describe("checkSchema", () => {
     notion.failNext = apiError(401, APIErrorCode.Unauthorized);
     await expect(check(notion)).rejects.toThrow("NOTION_TOKEN");
   });
+  it("takes other advice for a database that is not in .env", async () => {
+    const notion = new FakeNotion();
+    const advice = { token: "Copy it again.", database: "Check the link.", columns: "Then try again." };
+    const checkWith = () => checkSchema({ api: notion.api, dataSourceId: "source", queue: new RequestQueue(), advice });
+    notion.failNext = apiError(401, APIErrorCode.Unauthorized);
+    await expect(checkWith()).rejects.toThrow("Notion does not accept the token. Copy it again.");
+    notion.failNext = apiError(404, APIErrorCode.ObjectNotFound);
+    await expect(checkWith()).rejects.toThrow("Notion cannot find the database. Check the link.");
+    delete notion.columns.Photos;
+    await expect(checkWith()).rejects.toThrow(/"Photos" is missing\nThen try again\.$/);
+  });
 });
