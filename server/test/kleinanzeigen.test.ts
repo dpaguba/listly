@@ -84,6 +84,12 @@ describe("filling in the form", () => {
     "Nur Abholung, da Versand zu teuer.",
     "Nur Abholung, kein Versand möglich.",
     "Nur Abholung, Versand leider nicht möglich.",
+    "Kein Versand, da zu sperrig.",
+    "Kein Versand da zu sperrig.",
+    "Versand nicht möglich.",
+    "Versand ist leider nicht möglich.",
+    "Abholung in Berlin, kein Versand.",
+    "Bitte nur Abholung.",
   ])("offers no shipping for: %s", async (description) => {
     await fill({ description });
     expect(await page.locator("#ad-shipping-enabled-no").isChecked()).toBe(true);
@@ -95,6 +101,9 @@ describe("filling in the form", () => {
     "Nur Abholung in Berlin, Versand auch möglich.",
     "Versand möglich.",
     "Kein Versand ins Ausland.",
+    "Versand ins Ausland nicht möglich.",
+    "Internationaler Versand nicht möglich.",
+    "Versand möglich, kein Versand ins Ausland.",
     "Nur Barzahlung bei Abholung.",
   ])("keeps shipping for: %s", async (description) => {
     await fill({ description });
