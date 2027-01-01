@@ -73,6 +73,27 @@ export function createPublisher(deps: PublisherDeps): Publisher {
     events.emit(id);
   }
 
+  async function readSettings(): Promise<Settings> {
+    const { settings, damaged } = await deps.settings.read();
+    if (damaged) {
+      throw new RefusedError(
+        "The settings file is damaged, so Listly does not know whether to stop before submitting. Open Settings and save them again.",
+      );
+    }
+    return settings;
+  }
+
+  /** The last look before the form is sent or handed over. Returns the settings as they are now. */
+  async function confirmFilledIn(filledIn: Product, platform: ListingPlatform, settings: Settings): Promise<Settings> {
+    const now = await confirmStillMine(store, filledIn.id, user, platform);
+    const current = await readSettings();
+    const content = (product: Product, by: Settings) => toDraft(product, platform, by, product.photos.map(({ key }) => key));
+    if (!isDeepStrictEqual(content(now, current), content(filledIn, settings))) {
+      throw new RefusedError("The product or the settings changed while the form was being filled in. Nothing was submitted. Publish it again.");
+    }
+    return current;
+  }
+
   async function run(product: Product, platform: ListingPlatform, settings: Settings): Promise<void> {
     const { id } = product;
     const name = PLATFORM_LABELS[platform];
@@ -99,19 +120,22 @@ export function createPublisher(deps: PublisherDeps): Publisher {
       const filled = await form.fill(toDraft(product, platform, settings, photos), say);
       notes = filled.notes;
 
-      if (settings.stop_before_submit) {
-        await confirmStillMine(store, id, user, platform);
-        handedOver = true;
-        say(personsTurn(name, filled), true);
-        outcome = await form.outcome({ byPerson: true });
-      } else {
+      let byPerson = settings.stop_before_submit || (await readSettings()).stop_before_submit;
+      if (!byPerson) {
         if (filled.category) throw new Error(`${filled.category} Nothing was submitted.`);
         if (filled.missing.length > 0) {
           throw new Error(`${name} requires these fields, and they are still empty: ${filled.missing.join(", ")}.`);
         }
         await form.ready();
-        await confirmStillMine(store, id, user, platform);
-        handedOver = true;
+      }
+      const current = await confirmFilledIn(product, platform, settings);
+      byPerson ||= current.stop_before_submit;
+      handedOver = true;
+
+      if (byPerson) {
+        say(personsTurn(name, filled), true);
+        outcome = await form.outcome({ byPerson: true });
+      } else {
         say(`Submitting. If ${name} asks something in the browser window, answer it there.`);
         // Even a click that ends in an error may have arrived.
         await form.submit().catch((error: Error) => log(`[${platform}] submit: ${firstLine(error)}`));
@@ -203,12 +227,7 @@ export function createPublisher(deps: PublisherDeps): Publisher {
       if (stopping) throw new RefusedError("Listly is stopping");
       const end = work.begin("publishing a product");
       try {
-        const { settings, damaged } = await deps.settings.read();
-        if (damaged) {
-          throw new RefusedError(
-            "The settings file is damaged, so Listly does not know whether to stop before submitting. Open Settings and save them again.",
-          );
-        }
+        const settings = await readSettings();
         const before = await store.get(productId);
         if (!before) throw new RefusedError("This product no longer exists");
         const reason = whyIncomplete(before, platform);
@@ -283,11 +302,6 @@ function isPublishable(product: Product, platform: ListingPlatform): boolean {
   return status === "pending" || status === "failed";
 }
 
-/** The title is the one Listly shows. The listing keeps the one Claude wrote. */
-function titleOf(product: Product, platform: ListingPlatform): string {
-  return product.title.trim() || listingOf(product, platform).title?.trim() || "";
-}
-
 function descriptionOf(product: Product, platform: ListingPlatform): string {
   const own = listingOf(product, platform).description?.trim();
   return own || product.listings.find(({ description }) => description?.trim())?.description?.trim() || "";
@@ -298,7 +312,7 @@ function whyIncomplete(product: Product, platform: ListingPlatform): string | nu
   if (product.status === "discarded") return "This product was thrown away. Bring it back first.";
   const name = PLATFORM_LABELS[platform];
   const listing = listingOf(product, platform);
-  const title = titleOf(product, platform);
+  const title = product.title.trim();
   const free = platform === "kleinanzeigen" && listing.price_type === "zu_verschenken";
 
   const missing = [
@@ -312,6 +326,9 @@ function whyIncomplete(product: Product, platform: ListingPlatform): string | nu
   if (missing.length > 0) return `Before publishing, this product needs: ${missing.join(", ")}.`;
 
   if (platform === "kleinanzeigen") {
+    if (free && product.price_cents) {
+      return "Kleinanzeigen would give this product away, but it has a price. Clear the price or change the price type.";
+    }
     if (!free && product.price_cents! % 100 !== 0) {
       return "Kleinanzeigen takes whole euros only. Change the price, Listly does not round it for you.";
     }
@@ -326,7 +343,7 @@ function toDraft(product: Product, platform: ListingPlatform, settings: Settings
   const listing = listingOf(product, platform);
   const { brand, color, size, material, condition } = product;
   return {
-    title: titleOf(product, platform),
+    title: product.title.trim(),
     description: descriptionOf(product, platform),
     priceCents: product.price_cents,
     priceType: listing.price_type ?? "vb",

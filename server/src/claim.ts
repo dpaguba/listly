@@ -57,18 +57,19 @@ export async function acquire(store: ProductStore, id: string, platform: Listing
   }
 }
 
-/** Throws unless the claim is still there, the listing is still not online and the product neither sold nor thrown away. */
+/** Returns the product as it is now. Throws unless the claim is still there, the listing is still not online and the product neither sold nor thrown away. */
 export async function confirmStillMine(
   store: ProductStore,
   id: string,
   user: string,
   platform: ListingPlatform,
-): Promise<void> {
+): Promise<Product> {
   const product = await read(store, id);
   if (!isClaimOf(product, user, platform)) throw lost(product);
   if (product.status === "sold") throw new RefusedError("This product was sold meanwhile. Nothing was submitted.");
   if (product.status === "discarded") throw new RefusedError("This product was thrown away meanwhile. Nothing was submitted.");
   refuseOnline(product, platform);
+  return product;
 }
 
 /** Removes the claim unless it belongs to somebody else by now. */
