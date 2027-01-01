@@ -30,6 +30,7 @@ import type { Publisher } from "./publish.js";
 import { alreadyRecorded, SaleInputSchema, saleUpdate } from "./record-sale.js";
 import { salesOf, summarize, yearsOf } from "./sales.js";
 import { SettingsSchema, type SettingsStore } from "./settings.js";
+import type { Storage } from "./storage.js";
 
 const FOREVER = "max-age=31536000, immutable";
 
@@ -52,6 +53,7 @@ export interface AppDeps {
   port: number;
   /** Name of the person at this computer. */
   user: string;
+  storage: Storage["kind"];
   /** Further origins the page may come from, which is Vite during development. */
   devOrigins?: string[];
 }
@@ -276,7 +278,7 @@ export function createApp(deps: AppDeps): Hono {
     });
   });
 
-  app.get("/api/me", (c) => c.json({ user: deps.user }));
+  app.get("/api/me", (c) => c.json({ user: deps.user, storage: deps.storage }));
 
   app.delete("/api/products/:id/claim", async (c) =>
     c.json(forPage(changed(await publisher.release(c.req.param("id"))))),
@@ -367,7 +369,7 @@ export function createApp(deps: AppDeps): Hono {
   return app;
 }
 
-function servePage(app: Hono, root: string): void {
+export function servePage(app: Hono, root: string): void {
   app.use("/assets/*", compress());
   // The name of a built file contains a hash of its content.
   app.use("/assets/*", serveStatic({ root, onFound: (_file, c) => c.header("Cache-Control", `public, ${FOREVER}`) }));
@@ -383,7 +385,7 @@ function freshness(c: Context): { fresh: boolean } {
 
 /** Keeps other websites out. They can make this browser send requests here, and with a DNS trick
  * even under a name of their own, which is why the Host is checked too. */
-function ownPageOnly(port: number, devOrigins: string[]): MiddlewareHandler {
+export function ownPageOnly(port: number, devOrigins: string[]): MiddlewareHandler {
   // URL leaves out port 80, as browsers do.
   const hosts = ["127.0.0.1", "localhost"].map((name) => new URL(`http://${name}:${port}`).host);
   const origins = [...hosts.map((host) => `http://${host}`), ...devOrigins];
@@ -445,7 +447,7 @@ function check<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
   throw fail(400, issues.join("\n"));
 }
 
-async function readJson(c: Context): Promise<unknown> {
+export async function readJson(c: Context): Promise<unknown> {
   try {
     return await c.req.json();
   } catch {

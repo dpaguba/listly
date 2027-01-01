@@ -65,6 +65,7 @@ export interface Photo {
   /** SHA-256 of the URL. For a file in Notion without the query, a signature that changes on every read. */
   key: string;
   name: string;
+  /** In Notion a signed link that expires, in local storage a `file:` URL. */
   url: string;
 }
 
@@ -94,7 +95,7 @@ export interface Claim {
 export type RecordedClaim = { [K in keyof Claim]: Claim[K] | null };
 
 export interface Product {
-  /** Notion page ID. */
+  /** The page ID in Notion, a random UUID in local storage. */
   id: string;
   /** ID from the old SQLite database, only on migrated products. */
   listly_id: string | null;

@@ -1,17 +1,26 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Storage } from "./storage.js";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+/** Where everything of the person is kept. The packaged app puts it outside of its own folder, so that
+ * a new version can replace that one. Read before .env, so it has to come from the environment. */
+const HOME = path.resolve(process.env.LISTLY_HOME?.trim() || ROOT);
+const DATA = path.join(HOME, "data");
+
 export const DIRS = {
-  data: path.join(ROOT, "data"),
-  photoCache: path.join(ROOT, "data", "photo-cache"),
-  photoFolders: path.join(ROOT, "data", "photo-folders"),
-  categories: path.join(ROOT, "data", "categories"),
-  browserProfiles: path.join(ROOT, "browser-profiles"),
+  data: DATA,
+  /** Local storage. Not `data` itself, where the old app had a listly.db of its own. */
+  products: path.join(DATA, "products"),
+  photoCache: path.join(DATA, "photo-cache"),
+  photoFolders: path.join(DATA, "photo-folders"),
+  categories: path.join(DATA, "categories"),
+  browserProfiles: path.join(HOME, "browser-profiles"),
   frontend: path.join(ROOT, "frontend", "dist"),
 };
-export const SETTINGS_FILE = path.join(DIRS.data, "settings.json");
+export const SETTINGS_FILE = path.join(DATA, "settings.json");
+export const STORAGE_FILE = path.join(DATA, "storage.json");
 
 const DEFAULT_PORT = 4310;
 
@@ -23,11 +32,11 @@ const HINTS: Record<string, string> = {
 };
 
 export interface Config {
-  notionToken: string;
-  dataSourceId: string;
-  /** Name of the person at this computer, used for claims and sales. */
-  user: string;
+  /** The storage given in .env. Null when nothing about it is there, so that the person can choose. */
+  storage: Storage | null;
   port: number;
+  /** Open the page in the browser once the server listens. */
+  openPage: boolean;
 }
 
 /** Reads .env into process.env. Variables that are already set win. */
@@ -60,12 +69,19 @@ export function readPort(): number {
   return port;
 }
 
-export function loadConfig(): Config {
-  loadEnv();
+/** All three values or none. One that is missing is an error, as it is more likely forgotten than meant. */
+export function readEnvStorage(): Storage | null {
+  const names = ["NOTION_TOKEN", "NOTION_DATA_SOURCE_ID", "LISTLY_USER"];
+  if (names.every((name) => !process.env[name]?.trim())) return null;
   return {
+    kind: "notion",
     notionToken: requireEnv("NOTION_TOKEN"),
     dataSourceId: requireEnv("NOTION_DATA_SOURCE_ID"),
     user: requireEnv("LISTLY_USER"),
-    port: readPort(),
   };
+}
+
+export function loadConfig(): Config {
+  loadEnv();
+  return { storage: readEnvStorage(), port: readPort(), openPage: process.env.LISTLY_OPEN?.trim() === "1" };
 }
