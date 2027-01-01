@@ -8,7 +8,6 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "setup:notion": "tsx src/notion/setup.ts",
-    "migrate": "tsx scripts/migrate.ts",
     "delete:ka": "node --import tsx scripts/delete-ka.ts"
   },
   "dependencies": {
