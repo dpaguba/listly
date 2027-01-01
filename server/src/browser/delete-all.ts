@@ -156,8 +156,9 @@ export function matchProducts(
       const title = comparable(ad.title);
       const isOnlyAd = ads.filter((other) => comparable(other.title) === title).length === 1;
       found = title && isOnlyAd ? linked.filter(({ product }) => comparable(product.title) === title) : [];
-      // Its link leads to another ad, or to something that only a person can tell.
-      if (found.some(({ hasLink }) => hasLink)) found = [];
+      // Its link leads to another ad, or to something that only a person can tell. And once the ad of
+      // a sold product is gone, one with the same title is for another item.
+      if (found.some(({ product, hasLink }) => hasLink || isSoldAndOffline(product))) found = [];
     }
     if (found.length === 1) matched.push({ ad, productId: found[0]!.product.id });
     else unmatched.push(ad);
@@ -175,8 +176,17 @@ export function adIdOf(url: string | null): string | null {
   return inPath ?? /^\d+$/.exec(searchParams.get("adId") ?? "")?.[0] ?? null;
 }
 
-function kleinanzeigenUrl({ listings }: Product): string | null {
-  return listings.find(({ platform }) => platform === "kleinanzeigen")?.external_url ?? null;
+function kleinanzeigenUrl(product: Product): string | null {
+  return kleinanzeigenListing(product)?.external_url ?? null;
+}
+
+function isSoldAndOffline(product: Product): boolean {
+  const status = kleinanzeigenListing(product)?.status;
+  return product.status === "sold" && status !== "published" && status !== "check";
+}
+
+function kleinanzeigenListing({ listings }: Product) {
+  return listings.find(({ platform }) => platform === "kleinanzeigen");
 }
 
 function comparable(title: string): string {
