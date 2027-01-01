@@ -245,6 +245,14 @@ describe("matching the ads with the products", () => {
     },
   );
 
+  it("goes by the title of a sold product only while its listing may be online", () => {
+    const sold = (status: "pending" | "published" | "check") =>
+      makeProduct({ id: "a", title: "Lamp", status: "sold" }, { kleinanzeigen: { status } });
+    expect(pairs([makeAd("11", "Lamp")], [sold("pending")])).toEqual([]);
+    expect(pairs([makeAd("11", "Lamp")], [sold("published")])).toEqual([["11", "a"]]);
+    expect(pairs([makeAd("11", "Lamp")], [sold("check")])).toEqual([["11", "a"]]);
+  });
+
   it("does not guess between two products with the same link", () => {
     expect(pairs([makeAd("11", "Lamp")], [product("a", "x", link("11")), product("b", "y", link("11"))])).toEqual([]);
   });
