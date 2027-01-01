@@ -15,7 +15,7 @@ export const ProductPatchSchema = z
   .object({
     title: z.string(),
     status: ProductStatusSchema,
-    price_cents: z.number().int().nullable(),
+    price_cents: z.number().int().nonnegative().safe().nullable(),
     condition: ConditionSchema.nullable(),
     brand: z.string().nullable(),
     category: z.string().nullable(),

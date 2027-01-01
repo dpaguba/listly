@@ -193,7 +193,8 @@ const DraftSchema = z.object({
     .transform((condition) => condition ?? null),
   price_suggestion_eur: z
     .number({ invalid_type_error: "expected a number" })
-    .finite("expected a number")
+    .min(0, "expected a price of 0 or more")
+    .max(Number.MAX_SAFE_INTEGER / 100, "too large")
     .nullish()
     .transform((price) => price ?? null),
   price_type: oneOf(PriceTypeSchema)
