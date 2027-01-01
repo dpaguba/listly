@@ -26,7 +26,7 @@ export type Settings = z.infer<typeof SettingsSchema>;
 const DEFAULTS: Settings = {
   seller_postal_code: null,
   seller_city: null,
-  stop_before_submit: false,
+  stop_before_submit: true,
   direct_buy: false,
   private_seller: true,
 };
@@ -44,9 +44,8 @@ export interface SettingsStore {
   write(settings: Settings): Promise<Settings>;
 }
 
-/** Settings of this computer. The file is written only by `write`, so a damaged one can still be repaired.
- * With `stopAtFirst` Listly stops before submitting until something was saved. */
-export function createSettings(file: string, { stopAtFirst = false } = {}): SettingsStore {
+/** Settings of this computer. The file is written only by `write`, so a damaged one can still be repaired. */
+export function createSettings(file: string): SettingsStore {
   return {
     async read() {
       try {
@@ -56,7 +55,7 @@ export function createSettings(file: string, { stopAtFirst = false } = {}): Sett
       } catch (error) {
         // Nothing was saved on this computer yet.
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-          return { settings: { ...DEFAULTS, stop_before_submit: stopAtFirst }, warning: null, damaged: false };
+          return { settings: DEFAULTS, warning: null, damaged: false };
         }
         const warning = `The settings file is damaged, so these are the defaults. Saving replaces it: ${file}`;
         return { settings: DEFAULTS, warning, damaged: true };

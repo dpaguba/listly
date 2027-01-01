@@ -90,8 +90,7 @@ async function run({ dev, openPage, connect, openLocalStore }: StartOptions): Pr
     // Its reads always go to the storage. Only the page gets the list kept in memory.
     const { store } = products;
     const photoCache = createPhotoCache({ dir: DIRS.photoCache, store, fetch: source.fetch });
-    // Those who have set up Listly in .env keep what they are used to.
-    const settings = createSettings(SETTINGS_FILE, { stopAtFirst: config.storage === null });
+    const settings = createSettings(SETTINGS_FILE);
     const events = createProductEvents();
     const browser = createBrowser({ profilesDir: DIRS.browserProfiles });
     const work = new OneAtATime();
