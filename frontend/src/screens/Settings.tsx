@@ -154,6 +154,9 @@ export function SettingsScreen() {
           onChange={(value) => show({ ...settings, seller_postal_code: value })}
           onCommit={(value) => save({ ...settings, seller_postal_code: value || null })}
         />
+        <Checkbox checked={settings.private_seller} onChange={(checked) => save({ ...settings, private_seller: checked })}>
+          I sell privately, so the text has to end with "Privatverkauf, keine Garantie, keine Rücknahme."
+        </Checkbox>
       </section>
 
       <section className="panel" aria-labelledby="publishing">

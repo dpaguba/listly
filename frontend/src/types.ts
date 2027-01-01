@@ -162,6 +162,7 @@ export interface Settings {
   seller_city: string | null;
   stop_before_submit: boolean;
   direct_buy: boolean;
+  private_seller: boolean;
 }
 
 /** Who is at this computer, and where the products are kept. */

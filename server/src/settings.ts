@@ -16,6 +16,8 @@ export const SettingsSchema = z
     stop_before_submit: z.boolean(),
     /** Offer "Direkt kaufen" on Kleinanzeigen. */
     direct_buy: z.boolean(),
+    /** The prompt asks for the sentence that it is a private sale without warranty and returns. */
+    private_seller: z.boolean(),
   })
   .strict();
 
@@ -26,6 +28,7 @@ const DEFAULTS: Settings = {
   seller_city: null,
   stop_before_submit: false,
   direct_buy: false,
+  private_seller: true,
 };
 
 export interface SettingsAnswer {

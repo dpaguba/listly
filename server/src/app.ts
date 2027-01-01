@@ -210,7 +210,8 @@ export function createApp(deps: AppDeps): Hono {
 
   app.get("/api/products/:id/prompt", async (c) => {
     const product = await read(c.req.param("id"));
-    return c.json({ prompt: await buildPrompt(product, deps.dirs.categories), photo_count: product.photos.length });
+    const { settings } = await deps.settings.read();
+    return c.json({ prompt: await buildPrompt(product, deps.dirs.categories, settings), photo_count: product.photos.length });
   });
 
   app.post("/api/products/:id/draft", async (c) => {

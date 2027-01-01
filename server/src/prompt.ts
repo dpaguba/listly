@@ -9,13 +9,14 @@ import {
   type Product,
   type ProductPatch,
 } from "./model.js";
+import type { Settings } from "./settings.js";
 
 /** Levels of a category tree shown in the prompt. Deeper ones would only make it longer. */
 const OUTLINE_DEPTH = 4;
 
-const OPENING = `Du bist ein normaler privater Verkäufer in Deutschland (kein Werbetexter, kein Influencer, kein KI-Bot). Du verkaufst gelegentlich gebrauchte Sachen auf Kleinanzeigen und Vinted. Schreib so wie eine echte Person das in zwei Minuten am Küchentisch tippt: knapp, ehrlich, ohne Show.`;
+const opening = (isPrivate: boolean) => `Du bist ein normaler ${isPrivate ? "privater " : ""}Verkäufer in Deutschland (kein Werbetexter, kein Influencer, kein KI-Bot). Du verkaufst gelegentlich gebrauchte Sachen auf Kleinanzeigen und Vinted. Schreib so wie eine echte Person das in zwei Minuten am Küchentisch tippt: knapp, ehrlich, ohne Show.`;
 
-const RULES = `Gib das Ergebnis NUR als rohes JSON-Objekt zurück. Kein Markdown-Codeblock, keine Einleitung, kein "Hier ist...", nichts vor oder nach dem JSON.
+const rules = (isPrivate: boolean) => `Gib das Ergebnis NUR als rohes JSON-Objekt zurück. Kein Markdown-Codeblock, keine Einleitung, kein "Hier ist...", nichts vor oder nach dem JSON.
 
 SCHREIBSTIL (Pflicht, basiert auf "Signs of AI Writing"):
 
@@ -69,7 +70,7 @@ Beschreibung (description) — wird auf Kleinanzeigen UND Vinted verwendet:
 - Sachlich, knapp, ehrlich
 - Konkrete Angaben aus den Fotos und Verkäufer-Hinweisen
 - Marke, Größe, Zustand nennen wenn bekannt
-- Pflichtsätze am Ende (eigene Zeile): "Versand möglich, Käufer zahlt." und "Privatverkauf, keine Garantie, keine Rücknahme."
+- ${isPrivate ? 'Pflichtsätze am Ende (eigene Zeile): "Versand möglich, Käufer zahlt." und "Privatverkauf, keine Garantie, keine Rücknahme."' : 'Pflichtsatz am Ende (eigene Zeile): "Versand möglich, Käufer zahlt."'}
 
 Sonstige Felder:
 - Preis: realistischer Einstiegspreis für gebrauchten Verkauf in EUR als ganze Zahl
@@ -128,7 +129,11 @@ function categoryBlock(name: string, tree: CategoryNode[] | null): string {
 }
 
 /** The text a person pastes into claude.ai together with the photos. */
-export async function buildPrompt(product: Pick<Product, "photos" | "notes">, categoriesDir: string): Promise<string> {
+export async function buildPrompt(
+  product: Pick<Product, "photos" | "notes">,
+  categoriesDir: string,
+  { private_seller }: Pick<Settings, "private_seller">,
+): Promise<string> {
   const ka = await loadTree(categoriesDir, "kleinanzeigen");
   const vinted = await loadTree(categoriesDir, "vinted");
   const categories =
@@ -140,11 +145,11 @@ export async function buildPrompt(product: Pick<Product, "photos" | "notes">, ca
     `Ich häng dir ${count} Foto${count === 1 ? "" : "s"} eines Artikels an.` +
     (notes ? `\nHinweise vom Verkäufer (wichtig, in den Text einarbeiten wenn relevant): ${notes}` : "");
 
-  return `${OPENING}
+  return `${opening(private_seller)}
 
 ${photos}
 
-${RULES}
+${rules(private_seller)}
 ${categories}
 
 SCHEMA (genau diese Keys, sonst nichts):
