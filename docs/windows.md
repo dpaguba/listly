@@ -29,6 +29,7 @@ If your antivirus reports Listly, do not switch the antivirus off. [Compare your
 | Files are locked, or the start fails now and then | Move the program folder out of OneDrive, for example to `C:\Users\<your name>\Listly` |
 | `Close the Listly Chrome window and try again`, but none is open | Restart the computer. Or open Task Manager and end a leftover Chrome that belongs to Listly |
 | You are signed out after every restart | Press **Done, save the session** in Listly after signing in. If it still happens, report it |
+| `Another Listly is running` | Close the text window of the other Listly, for example of the old version after an update |
 | `Port 4310 is already in use` | Look for another Listly window and close it, or restart the computer |
 
 To stop Listly, press `Ctrl+C` in its window and type `Y` if Windows asks `Terminate batch job (Y/N)?`. Wait until Listly has ended. Closing the window at once can interrupt what it is saving.

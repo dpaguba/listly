@@ -6,7 +6,7 @@ Listly is unofficial and not affiliated with Kleinanzeigen or Vinted. **Using it
 
 ## Download
 
-You also need [Google Chrome](https://www.google.com/chrome/). Under **Assets** below, choose:
+You need macOS 13.5 or newer, or Windows 10 or 11, and [Google Chrome](https://www.google.com/chrome/). Under **Assets** below, choose:
 
 | Your computer | File |
 |---|---|

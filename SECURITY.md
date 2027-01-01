@@ -25,7 +25,7 @@ Only the [latest release](https://github.com/dpaguba/listly/releases/latest) get
 - a prepared photo or a pasted answer that runs code or reads files
 - a release file that contains something it should not
 
-Listly listens only on `127.0.0.1` and refuses requests from other websites. Somebody who already controls your computer or your user account can read Listly's data. That is outside of what Listly can protect.
+Listly listens only on `127.0.0.1` and refuses requests from other websites. Somebody who already controls your computer or your user account can read Listly's data. That is outside of what Listly can protect. While Listly is running, other user accounts on the same computer can open it as well, so stop it before somebody else uses the computer.
 
 ## If you lost something
 

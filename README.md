@@ -33,7 +33,7 @@ Both sites change their forms from time to time. Then filling in can fail until 
 
 ## What you need
 
-- A Mac, or a Windows PC with an Intel or AMD processor.
+- A Mac with macOS 13.5 or newer, or a PC with Windows 10 or 11 and an Intel or AMD processor.
 - [Google Chrome](https://www.google.com/chrome/). Listly fills in the forms with Chrome, so another browser is not enough.
 - Your own account on Kleinanzeigen, Vinted or both.
 - An account on [claude.ai](https://claude.ai) if you want help with the texts. You can also write them yourself.
@@ -201,6 +201,7 @@ Stop Listly, then delete the program folder and the `Listly` data folder from th
 | The Mac says it cannot check the file, and there is no **Open Anyway** | Double-click the start file again, then look in **Privacy & Security** within an hour |
 | The text window closes right away on Windows | Check that you extracted the zip first. See [Listly on Windows](docs/windows.md) |
 | The page cannot be reached | Is the text window still open? If not, start Listly again |
+| `Another Listly is running` | Close the text window of the other Listly, for example of the old version after an update. It can also belong to another user who is signed in on this computer |
 | `Port 4310 is already in use` | Another program uses this address, or Listly is still running. Close other Listly windows or restart the computer |
 | `Google Chrome is not installed` | Install [Google Chrome](https://www.google.com/chrome/) |
 | `Close the Listly Chrome window and try again` | Close the Chrome window that Listly opened |
