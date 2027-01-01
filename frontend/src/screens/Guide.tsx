@@ -1,12 +1,14 @@
 import { Illustration } from "../components/Illustration";
 import { useTitle } from "../hooks";
-import { GUIDE, GUIDE_NOTES } from "../guide";
+import { guideLede, guideNotes, guideSteps } from "../guide";
+import { useStorage } from "../storage";
 
 interface GuideScreenProps {
   onReplay: () => void;
 }
 
 export function GuideScreen({ onReplay }: GuideScreenProps) {
+  const storage = useStorage();
   useTitle("How it works");
 
   return (
@@ -17,13 +19,11 @@ export function GuideScreen({ onReplay }: GuideScreenProps) {
       </div>
 
       <p className="guide-lede">
-        Listly turns a pile of photos into a listing for Kleinanzeigen and Vinted. Claude writes the
-        text in your own chat. Products and photos are kept in a Notion database that both of you
-        share, and Listly itself runs on your computer.
+        {guideLede(storage)}
       </p>
 
       <div className="guide-columns">
-        {GUIDE.map((step, index) => (
+        {guideSteps(storage).map((step, index) => (
           <section className="guide-step" key={step.id}>
             <Illustration kind={step.illustration} />
             <div>
@@ -41,7 +41,7 @@ export function GuideScreen({ onReplay }: GuideScreenProps) {
 
       <h2>Worth knowing</h2>
       <div className="guide-columns">
-        {GUIDE_NOTES.map((note) => (
+        {guideNotes(storage).map((note) => (
           <section className="guide-note" key={note.title}>
             <h3>{note.title}</h3>
             {note.body.map((paragraph) => (

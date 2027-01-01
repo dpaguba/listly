@@ -26,6 +26,7 @@ export function FieldError({ id, error }: { id: string; error: string | null | u
 interface TextFieldProps extends FieldBaseProps {
   /** Which keys a phone offers. */
   inputMode?: "text" | "decimal";
+  type?: "text" | "password";
   value: string;
   onChange: (value: string) => void;
   /** The field was left, but not by the question before leaving the screen. */
@@ -38,6 +39,7 @@ export function TextField({
   hint,
   error,
   inputMode,
+  type = "text",
   value,
   onChange,
   onCommit,
@@ -52,6 +54,7 @@ export function TextField({
       </label>
       <input
         id={id}
+        type={type}
         inputMode={inputMode}
         autoComplete="off"
         value={value}

@@ -1751,6 +1751,108 @@ textarea[readonly] {
   font-size: var(--text-s);
 }
 
+/* ---------- First screen ---------- */
+
+.setup {
+  display: grid;
+  justify-items: center;
+  align-content: safe center;
+  min-height: 100dvh;
+  padding: var(--space-6) var(--space-5);
+}
+.setup form {
+  display: grid;
+  gap: var(--space-5);
+  width: min(560px, 100%);
+}
+.setup h1 + p {
+  margin-top: calc(var(--space-3) * -1);
+}
+.setup fieldset {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.setup legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-size: var(--text-s);
+  font-weight: 600;
+}
+.setup-note {
+  font-size: var(--text-s);
+}
+.setup-steps {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+.setup-steps li {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  min-height: 0;
+}
+.setup-steps p {
+  flex: 1;
+  min-width: 0;
+}
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: var(--control);
+  margin: 0;
+  padding: 10px var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  font-size: var(--text-m);
+  font-weight: 400;
+  cursor: pointer;
+}
+.choice:is(:hover, :focus-within) {
+  border-color: var(--accent);
+}
+.choice:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.choice:has(:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.choice strong {
+  display: block;
+  font-weight: 650;
+}
+.choice input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  min-height: 0;
+  height: 20px;
+  margin: 2px 0 0;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.choice input::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.choice input:checked {
+  border-color: var(--accent);
+}
+.choice input:checked::before {
+  background: var(--accent);
+}
+
 /* ---------- Loading ---------- */
 
 .bone {
@@ -1870,6 +1972,10 @@ textarea[readonly] {
   }
   .checkbox input:checked::before {
     border-color: CanvasText;
+  }
+  .choice input:checked::before {
+    background: Highlight;
+    forced-color-adjust: none;
   }
   .progress,
   .tooltip {

@@ -179,7 +179,7 @@ function Choice({
       {confirming && (
         <ConfirmDialog
           title={`Delete ${countAds(chosen.size)}?`}
-          message={`This deletes ${countAds(chosen.size)} from the Kleinanzeigen account you both use. It cannot be undone. Tell the other person first.`}
+          message={`This deletes ${countAds(chosen.size)} from your Kleinanzeigen account. It cannot be undone. If somebody else uses it too, tell them first.`}
           confirmLabel={`Delete ${countAds(chosen.size)}`}
           busy={starting}
           busyLabel="Starting…"

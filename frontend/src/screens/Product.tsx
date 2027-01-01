@@ -36,6 +36,7 @@ import { useOnReturn, useTitle, useUnsaved } from "../hooks";
 import { currentPrice, formatEuros } from "../money";
 import { nextStep, type Step } from "../next-step";
 import { pendingSaves, track } from "../pending";
+import { useStorage } from "../storage";
 import {
   CONDITION_LABELS,
   PLATFORM_LABELS,
@@ -130,6 +131,7 @@ export function ProductScreen({
   onGone,
 }: ProductScreenProps) {
   const cache = useCache();
+  const storage = useStorage();
   /** Always as saved. What the person types lives in `edits` until it is saved too, so that a
    * fresh read can replace the product at any moment. */
   const [product, setProduct] = useState(initial);
@@ -159,7 +161,7 @@ export function ProductScreen({
   /** How many reads are running. */
   const [reading, setReading] = useState(0);
   const [readAt, setReadAt] = useState(() => (remembered ? null : Date.now()));
-  /** Why the product may not be shown as it is in Notion. Stays until it was read or saved. */
+  /** Why the product may not be shown as it is stored. Stays until it was read or saved. */
   const [outdated, setOutdated] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
 
@@ -272,7 +274,7 @@ export function ProductScreen({
     return track(done);
   };
 
-  /** The answer to a save is the whole product as it is in Notion now. */
+  /** The answer to a save is the whole product as it is stored now. */
   const showSaved = (saved: Product) => {
     version.current += 1;
     setProduct(saved);
@@ -289,7 +291,7 @@ export function ProductScreen({
   const commit = (name: FieldName) => {
     const edit = latestEdits.current[name];
     if (!edit) return;
-    // After an error or during a save even the old text is sent: Notion may hold the newer one.
+    // After an error or during a save even the old text is sent: the storage may hold the newer one.
     if (!edit.error && pendingSaves() === 0 && edit.text === FIELDS[name].read(product)) {
       dropEdit(name);
       return;
@@ -650,7 +652,11 @@ export function ProductScreen({
 
         {canDelete(product) && (
           <section className="delete-product" aria-label="Danger" tabIndex={-1}>
-            <p className="muted">A product you do not want to keep, not even as a record, can be moved to the Notion trash.</p>
+            <p className="muted">
+              {storage === "notion"
+                ? "A product you do not want to keep, not even as a record, can be moved to the Notion trash."
+                : "A product you do not want to keep, not even as a record, can be deleted."}
+            </p>
             <button className="danger" onClick={() => setConfirmDelete(true)} disabled={isBusy}>
               Delete
             </button>
@@ -662,7 +668,7 @@ export function ProductScreen({
       {product.claim && !publishingHere && confirmRelease && (
         <ConfirmDialog
           title="Release this product?"
-          message={`${product.claim.by ?? "Somebody"} may still be publishing this product. If you release it now, it can end up online twice. Ask first. Listly will then want to know whether the listing is there.`}
+          message={`${product.claim.by ?? "Somebody"} may still be publishing this product. If you release it now, it can end up online twice. Make sure first that nobody is. Listly will then want to know whether the listing is there.`}
           confirmLabel="Yes, release it"
           onConfirm={release}
           onCancel={() => setConfirmRelease(false)}
@@ -671,7 +677,11 @@ export function ProductScreen({
       {confirmDelete && (
         <ConfirmDialog
           title="Delete this product?"
-          message="Move this product with its photos to the Notion trash?"
+          message={
+            storage === "notion"
+              ? "Move this product with its photos to the Notion trash?"
+              : "Listly cannot bring it back, neither its texts nor its photos."
+          }
           confirmLabel="Yes, delete"
           busy={busy === "delete"}
           busyLabel="Deleting…"

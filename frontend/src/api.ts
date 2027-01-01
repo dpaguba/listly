@@ -2,6 +2,7 @@ import type {
   DeletionState,
   ListingPatch,
   ListingPlatform,
+  Me,
   Photo,
   Product,
   ProductPatch,
@@ -10,12 +11,15 @@ import type {
   SalesReport,
   Settings,
   SettingsAnswer,
+  SetupChoice,
 } from "./types";
 
 class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Nobody has chosen a storage yet. */
+    readonly needsSetup = false,
   ) {
     super(message);
   }
@@ -38,13 +42,14 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (response.status === 204) return undefined as T;
   const answer = await response.json().catch(() => null);
   if (!response.ok || answer === null) {
-    throw new ApiError(answer?.error ?? `The server answered with status ${response.status}.`, response.status);
+    const message = answer?.error ?? `The server answered with status ${response.status}.`;
+    throw new ApiError(message, response.status, answer?.setup === true);
   }
   return answer;
 }
 
 interface Freshness {
-  /** Read from Notion now, and not from what the server still knows. */
+  /** Read from the storage now, and not from what the server still knows. */
   fresh?: boolean;
 }
 
@@ -129,8 +134,26 @@ export function readSales(year?: number, { fresh }: Freshness = {}): Promise<Sal
 }
 
 /** The person at this computer. */
-export function readUser(): Promise<{ user: string }> {
+export function readUser(): Promise<Me> {
   return request("GET", "/me");
+}
+
+/** The same at the start of the page. Null when Listly has to be set up first. */
+export async function readStart(): Promise<Me | null> {
+  try {
+    return await readUser();
+  } catch (error) {
+    if (error instanceof ApiError && error.needsSetup) return null;
+    throw error;
+  }
+}
+
+export function setUp(choice: SetupChoice): Promise<void> {
+  return request("POST", "/setup", choice);
+}
+
+export async function isSetUp(): Promise<boolean> {
+  return !(await request<{ needed: boolean }>("GET", "/setup")).needed;
 }
 
 export function openSignIn(platform: ListingPlatform): Promise<void> {

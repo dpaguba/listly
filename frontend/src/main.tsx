@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { App } from "./App";
+import { Start } from "./Start";
 import { applyTheme, storedTheme } from "./theme";
 import { toastRegion } from "./toasts";
 import "@fontsource-variable/schibsted-grotesk/wght.css";
@@ -16,6 +16,6 @@ if (!root) throw new Error("index.html has no #root");
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <Start />
   </StrictMode>,
 );

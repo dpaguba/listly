@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
-import { GUIDE } from "../guide";
+import { guideSteps } from "../guide";
 import { markOnboardingDone } from "../onboarding";
+import { useStorage } from "../storage";
 import { Illustration } from "./Illustration";
 
 /**
@@ -11,8 +12,9 @@ import { Illustration } from "./Illustration";
  */
 export function Onboarding({ onDone }: { onDone: () => void }) {
   const [index, setIndex] = useState(0);
-  const step = GUIDE[index]!;
-  const last = index === GUIDE.length - 1;
+  const steps = guideSteps(useStorage());
+  const step = steps[index]!;
+  const last = index === steps.length - 1;
 
   // Each step is read out from its beginning.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -46,7 +48,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         ))}
 
         <div className="onboarding-dots" aria-hidden="true">
-          {GUIDE.map((each, at) => (
+          {steps.map((each, at) => (
             <span key={each.id} className={at === index ? "dot on" : "dot"} />
           ))}
         </div>
@@ -68,7 +70,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         </div>
 
         <p className="onboarding-footnote muted">
-          Step {index + 1} of {GUIDE.length}. All of this is in How it works, any time.
+          Step {index + 1} of {steps.length}. All of this is in How it works, any time.
         </p>
       </div>
     </div>

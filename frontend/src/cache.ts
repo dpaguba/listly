@@ -17,7 +17,7 @@ export interface Shown<T> {
 /** What this page has read so far, so that a screen starts with it and is brought up to date behind the
  * scenes. Only for showing: whether something may be done is always decided by the server.
  *
- * "visit" and "refresh" ask Notion. "reload" takes what the server has in memory, which is enough after
+ * "visit" and "refresh" ask the storage. "reload" takes what the server has in memory, which is enough after
  * a change by this computer. */
 export interface Cache {
   subscribe(listener: () => void): () => void;

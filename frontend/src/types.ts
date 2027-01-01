@@ -1,3 +1,5 @@
+import type { Storage } from "./storage";
+
 export type ProductStatus = "draft" | "ready" | "published" | "sold" | "discarded" | "archived";
 export type ListingPlatform = "kleinanzeigen" | "vinted";
 /** "check": it may be online, a person has to look. */
@@ -161,6 +163,17 @@ export interface Settings {
   stop_before_submit: boolean;
   direct_buy: boolean;
 }
+
+/** Who is at this computer, and where the products are kept. */
+export interface Me {
+  user: string;
+  storage: Storage;
+}
+
+/** What the first screen sends. With Notion either the page for a new database or an existing one. */
+export type SetupChoice =
+  | { kind: "local"; user: string }
+  | ({ kind: "notion"; user: string; token: string } & ({ page: string } | { dataSourceId: string }));
 
 export interface SettingsAnswer {
   settings: Settings;

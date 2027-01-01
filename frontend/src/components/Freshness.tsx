@@ -8,7 +8,7 @@ interface FreshnessProps {
   refreshing: boolean;
   /** Why the last fresh read failed. The screen tells it in full. */
   error: string | null;
-  /** When what is shown was read from Notion. */
+  /** When what is shown was read from the storage. */
   readAt: number | null;
   onRefresh: () => void;
 }
