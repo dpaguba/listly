@@ -48,7 +48,6 @@ function resultOf(state: DeletionState): BannerMessage {
 
 const OUTCOMES = {
   deleted: "is deleted.",
-  gone: "was not online any more.",
   failed: "was not deleted.",
 };
 

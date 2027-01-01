@@ -31,7 +31,7 @@ export function takenDown(store: ProductStore, product: Product, platform: Listi
   return notListed(store, product, platform);
 }
 
-/** This Kleinanzeigen ad is gone. The product may have changed since it was matched. A sale stays as it is. */
+/** Listly deleted this Kleinanzeigen ad. The product may have changed since it was matched. A sale stays as it is. */
 export async function adDeleted(store: ProductStore, productId: string, adId: string): Promise<void> {
   const product = await store.get(productId);
   if (!product) return;

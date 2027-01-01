@@ -121,7 +121,7 @@ export const GUIDE_NOTES: GuideNote[] = [
   {
     title: "Deleting Kleinanzeigen ads",
     body: [
-      "When you record a sale, Listly can delete the ad on Kleinanzeigen too. If that did not work, press Delete the ad on the product page.",
+      "When you record a sale, Listly can delete the ad on Kleinanzeigen too. If that did not work, press Delete the ad on the product page. Listly finds only ads of the account signed in on this computer. If the other person listed the product, ask them to delete the ad.",
       "Ads lists everything in the shared account. Choose some or all of them. Listly deletes them one by one and stops at the first problem. It cannot be undone, so tell the other person first.",
       "Ads marked as sold on Kleinanzeigen have no delete button there. Listly shows them apart, remove them yourself.",
       "The products stay in Listly. If Listly found no product for an ad, press Taken down on its page yourself.",

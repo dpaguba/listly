@@ -10,7 +10,6 @@ import {
   matchProducts,
   refuseWrongChoice,
   whatWentWrong,
-  whyNotSaved,
   type AccountAd,
   type OpenAccount,
 } from "./browser/delete-all.js";
@@ -19,7 +18,7 @@ import { jitter } from "./browser/page-actions.js";
 import { ClaimedError, listingOf, RefusedError } from "./claim.js";
 import type { ProductEvents } from "./events.js";
 import { adDeleted } from "./listing-status.js";
-import type { Product, ProductStore } from "./model.js";
+import type { ListingStatus, Product, ProductStore } from "./model.js";
 import type { OneAtATime } from "./one-at-a-time.js";
 
 export interface ShownAd extends AccountAd {
@@ -49,9 +48,9 @@ export type DeletionState =
   | {
       phase: "removed";
       product: RemovedProduct;
-      /** "gone": it was not in the account any more. Null: not deleted, or not certain. */
-      outcome: "deleted" | "gone" | null;
-      /** With an outcome: the ad is gone, but its product needs a look. */
+      /** Null: not deleted, or not certain. */
+      outcome: "deleted" | null;
+      /** With an outcome: the ad is deleted, but its product needs a look. */
       error: string | null;
     };
 
@@ -179,24 +178,29 @@ export function createDeletion(deps: DeletionDeps): Deletion {
   }
 
   async function removeAd(product: RemovedProduct, adId: string): Promise<DeletionState> {
-    const removed = (outcome: "deleted" | "gone" | null, error: string | null): DeletionState => ({
+    const removed = (outcome: "deleted" | null, error: string | null): DeletionState => ({
       phase: "removed",
       product,
       outcome,
       error,
     });
     const confirmLink = async () => {
-      if (linkedAd(await store.get(product.id)).adId !== adId) throw new RefusedError("The link of this product changed meanwhile.");
+      const linked = linkedAd(await store.get(product.id));
+      if (linked.adId !== adId) throw new RefusedError("The link of this product changed meanwhile.");
+      return linked;
     };
     try {
       const account = openAccount(await browser.openPage("kleinanzeigen"));
       const ads = await account.list();
       const ad = ads.find((each) => each.adId === adId);
       if (!ad) {
-        await confirmLink();
-        return await markNotListed(product.id, adId).then(
-          () => removed("gone", null),
-          (error: unknown) => removed("gone", whyNotSaved("This ad is no longer on Kleinanzeigen", error)),
+        // No proof that it is offline: the other person may have listed it in their own account.
+        const { status } = await confirmLink();
+        const button = status === "check" ? "It is not online" : "Taken down";
+        return removed(
+          null,
+          "Listly did not find it in the Kleinanzeigen account signed in on this computer. It may still be online, " +
+            `so look at the listing. If it is offline, press "${button}" on the product's page.`,
         );
       }
       if (!ad.deletable) {
@@ -271,7 +275,7 @@ export function createDeletion(deps: DeletionDeps): Deletion {
 }
 
 /** The ad to delete for this product. Only its link tells that, as a title can belong to another ad. */
-function linkedAd(product: Product | null): { adId: string; title: string } {
+function linkedAd(product: Product | null): { adId: string; title: string; status: ListingStatus } {
   if (!product) throw new RefusedError("This product no longer exists.");
   refuseClaimed(product);
   const { status, external_url } = listingOf(product, "kleinanzeigen");
@@ -280,7 +284,7 @@ function linkedAd(product: Product | null): { adId: string; title: string } {
   }
   const adId = adIdOf(external_url);
   if (!adId) throw new RefusedError("The link of this product does not tell which ad is its own. Delete the ad on the Ads page.");
-  return { adId, title: product.title };
+  return { adId, title: product.title, status };
 }
 
 /** The other person may be putting a new ad online at this moment. */

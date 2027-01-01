@@ -140,8 +140,8 @@ export type DeletionState =
   | {
       phase: "removed";
       product: Pick<Product, "id" | "title">;
-      /** "gone": it was not online any more. Null when it was not deleted. */
-      outcome: "deleted" | "gone" | null;
+      /** Null when it was not deleted, or when that is not certain. */
+      outcome: "deleted" | null;
       /** Can come with "deleted" too, when saving that failed. */
       error: string | null;
     };

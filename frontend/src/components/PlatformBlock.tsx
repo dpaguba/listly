@@ -86,7 +86,7 @@ export function PlatformBlock({
       {onDeleteAd && askDelete && (
         <ConfirmDialog
           title="Delete the ad?"
-          message={`Listly deletes the ad on ${name}. It cannot be undone.`}
+          message={`Listly deletes the ad on ${name}, in the account signed in on this computer. It cannot be undone.`}
           confirmLabel="Yes, delete"
           onConfirm={() => {
             setAskDelete(false);
