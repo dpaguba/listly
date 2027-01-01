@@ -47,6 +47,15 @@ export function Setup({ onDone }: { onDone: () => void }) {
     },
   });
 
+  const choose = (where: Storage, existing: boolean) => {
+    setStorage(where);
+    setExists(existing);
+    setMissing([]);
+    setError(null);
+    // The link to a page is none to a database.
+    if (existing !== exists) setValues((current) => ({ ...current, link: "" }));
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -84,18 +93,18 @@ export function Setup({ onDone }: { onDone: () => void }) {
         </p>
         <h1>Welcome to Listly</h1>
         <p className="muted">
-          Listly helps you sell on Kleinanzeigen and Vinted: one product, its photos and its text for both. Two
-          questions before you start.
+          Listly helps you sell on Kleinanzeigen and Vinted: one product, its photos and its text for both. A
+          few questions before you start.
         </p>
 
         <TextField label="Your name" hint="(Listly notes it with each sale)" {...field("user")} />
 
         <fieldset>
           <legend>Where should your products be kept?</legend>
-          <Choice name="storage" title="On this computer" checked={storage === "local"} onChoose={() => setStorage("local")}>
+          <Choice name="storage" title="On this computer" checked={storage === "local"} onChoose={() => choose("local", exists)}>
             Right for most people. Products and photos stay in a folder on this computer, and no account is needed.
           </Choice>
-          <Choice name="storage" title="In Notion" checked={storage === "notion"} onChoose={() => setStorage("notion")}>
+          <Choice name="storage" title="In Notion" checked={storage === "notion"} onChoose={() => choose("notion", exists)}>
             For two people who share one list, each on their own computer. Needs a Notion account and a few more steps.
           </Choice>
           <p className="muted setup-note">Listly cannot move products from one to the other later.</p>
@@ -105,8 +114,8 @@ export function Setup({ onDone }: { onDone: () => void }) {
           <>
             <fieldset>
               <legend>Is there a Listly database in Notion already?</legend>
-              <Choice name="database" title="No, create one" checked={!exists} onChoose={() => setExists(false)} />
-              <Choice name="database" title="Yes, it was set up already" checked={exists} onChoose={() => setExists(true)} />
+              <Choice name="database" title="No, create one" checked={!exists} onChoose={() => choose("notion", false)} />
+              <Choice name="database" title="Yes, it was set up already" checked={exists} onChoose={() => choose("notion", true)} />
             </fieldset>
 
             {exists ? (
