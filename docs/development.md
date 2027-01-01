@@ -1,6 +1,32 @@
 # Working on Listly
 
-The setup for using Listly is in [README.md](../README.md). The design is in [the spec](superpowers/specs/2026-12-23-web-notion-design.md) (Ukrainian).
+How to use Listly is in [README.md](../README.md), and how to send a change is in [CONTRIBUTING.md](../CONTRIBUTING.md). This page is about the code.
+
+## Start from a clone
+
+You need Node.js 22.13 or newer, Git and Google Chrome.
+
+```
+git clone https://github.com/dpaguba/listly.git
+cd listly
+npm ci
+npm start
+```
+
+Open <http://127.0.0.1:4310>. The first screen asks for your name and where to keep the products. Press `Ctrl+C` to stop.
+
+For work on the code choose **On this computer** and invented products. Publishing, signing in, **Refresh categories** and **Ads** use the real sites and your real account, also in a clone.
+
+### Setup with .env
+
+With a complete `.env` in the root, Listly uses Notion and never shows the first screen. Its values win over what the first screen saved.
+
+1. Create a Notion connection and an empty page, and give the connection access to the page: steps 1 to 4 of [the Notion setup](notion.md#set-up-first-person).
+2. Copy `.env.example` to `.env`. Fill in `NOTION_TOKEN` and `LISTLY_USER`, and leave `NOTION_DATA_SOURCE_ID` empty.
+3. Run `npm run setup:notion -- <page-id>` once. The page ID is the 32 letters and digits at the end of the page's address, before any `?`.
+4. Copy the printed `NOTION_DATA_SOURCE_ID=...` into `.env`, then run `npm start`.
+
+Two people who share a database need different values for `LISTLY_USER`. Never commit `.env`.
 
 ## Layout
 
@@ -8,20 +34,21 @@ The setup for using Listly is in [README.md](../README.md). The design is in [th
 server/src/            Node and TypeScript, run directly with tsx (no build step)
   index.ts, run-server.ts, stop-signal.ts   start and shutdown
   app.ts               HTTP routes, events, the check of Host and Origin
-  config.ts            .env and local folders
+  config.ts            .env, the saved storage choice and local folders
+  setup.ts             the first screen's part of the server
   model.ts             domain types and zod schemas
+  sqlite/              the store on this computer, and reading its photos
   notion/              columns (schema), mapping, request queue, store, setup
   photos.ts            resize and HEIC conversion
-  photo-cache.ts       disk cache filled from Notion, with the small photos
+  photo-cache.ts       disk cache filled from the store, with the small photos
   product-list.ts      the product list kept in memory for showing it
   prompt.ts            the prompt and the parser of Claude's answer
   claim.ts, publish.ts publishing
   listing-status.ts    "check by hand" answers, "Taken down" and deleted ads
   record-sale.ts, sales.ts
   deletion.ts, delete-in-terminal.ts        delete all or chosen Kleinanzeigen ads, or that of one product
-  migrate.ts, old-data.ts                   one-time move from the old app
   browser/             everything that drives Chrome
-server/scripts/        migrate, delete-ka, two throwaway photo checks (spike-*)
+server/scripts/        delete-ka
 server/test/           server tests and browser fixtures
 frontend/              React and Vite, tests next to the code
   src/router.ts, routes.ts   addresses, Back and Forward, scroll positions
@@ -30,21 +57,40 @@ frontend/              React and Vite, tests next to the code
   src/screens/, src/components/
   src/tokens.css       colours, type, spacing, shadows and motion of both themes
   src/styles.css       everything else, using only the tokens
+scripts/release/       builds and checks the zip files
 ```
 
 `server` and `frontend` are npm workspaces with one lockfile in the root. Run `npm install` there.
 
-Local data, all ignored by git: `data/settings.json`, `data/photo-cache/`, `data/photo-folders/`, `data/categories/` and `browser-profiles/`. The migration reads `data/listly.db` and `uploads/` and never writes to them.
+### Local data
+
+| Path | Holds |
+|---|---|
+| `data/storage.json` | the storage chosen on the first screen, and the Notion token if it is Notion |
+| `data/listly.db`, `data/photos/` | the products and photos kept on this computer |
+| `data/settings.json` | settings |
+| `data/photo-cache/`, `data/photo-folders/` | copies of photos, made again when needed |
+| `data/categories/` | categories read from the platforms |
+| `browser-profiles/` | the Chrome profiles with the sign-ins; `debug/` holds the page after a failed publish |
+
+Git ignores all of it. In a clone these folders are in the repository root. `LISTLY_HOME` moves them to another folder. The start files of the release set it to `~/Library/Application Support/Listly` or `%LOCALAPPDATA%\Listly`, and set `LISTLY_OPEN=1`, which opens the page in the default browser.
 
 ## How the parts work together
 
 `npm start` builds `frontend/dist` and starts the server, which serves it together with `/api` on `127.0.0.1:4310` (`LISTLY_PORT` changes the port). Requests with a foreign `Host` or `Origin` are refused.
 
-At start the server checks that the Notion database has the expected columns. Notion is the only store: one row per product, everything in properties, the page body empty. All API calls go through one queue that keeps within 180 requests a minute. Photos are downloaded into the cache, because Notion's file links expire after an hour. The signed links never reach the page.
+Products are kept behind the `ProductStore` interface in `model.ts`, which has two implementations:
+
+- **`SqliteStore`** keeps them in `listly.db` through `node:sqlite`, with the photos as files next to it. Deleting a product only marks its row; the row and the photos stay on the disk. The database runs in WAL mode, so a copy of `listly.db` without `listly.db-wal` can miss recent changes. Local photos have `file:` addresses. The photo cache reads them through `fetchPhoto`, which refuses every other address.
+- **`NotionStore`** keeps one row per product in a Notion database, everything in properties, the page body empty. At start the server checks that the database has the expected columns. All API calls go through one queue that keeps within 180 requests a minute. Photos are downloaded into the cache, because Notion's file links expire after an hour. The signed links never reach the page.
+
+Until a storage is chosen, every API route except `/api/setup` answers 503 with `"setup": true`, and the page shows the first screen.
 
 The page learns about changes from `/api/events` (server-sent events). The events cover changes made by this computer's server only.
 
 ### What is kept in memory, and what never is
+
+This part was made for Notion, which is slow and can change from outside. The local store goes through the same code.
 
 Reading the list from Notion takes about a second, so two copies exist, and both serve the eyes only.
 
@@ -55,9 +101,9 @@ So a change made in Notion or on the other computer appears after the background
 
 A correction of a sale carries only the parts the person changed. The server checks them against the sale it has just read and writes nothing else.
 
-**Nothing is decided from these copies.** The store that `claim.ts`, `publish.ts`, `listing-status.ts`, `deletion.ts`, the sale checks and the settling at start receive reads Notion on every `get` and `list`. Only `products.read()` uses the memory, and only the two routes above call it. Keep it that way.
+**Nothing is decided from these copies.** The store that `claim.ts`, `publish.ts`, `listing-status.ts`, `deletion.ts`, the sale checks and the settling at start receive reads the real store on every `get` and `list`. Only `products.read()` uses the memory, and only the two routes above call it. Keep it that way.
 
-`GET /api/products/:id` always reads Notion. A product opened from the list is shown from the page's copy and read again; what the person has typed meanwhile stays.
+`GET /api/products/:id` always reads the store. A product opened from the list is shown from the page's copy and read again; what the person has typed meanwhile stays.
 
 ### Photos and files
 
@@ -93,15 +139,15 @@ Run them in the root.
 | `npm run dev` | server with restart on change, and Vite |
 | `npm test` | server and frontend tests |
 | `npm run typecheck` | both workspaces |
-| `npm run setup:notion -- <page-id>` | creates the database once |
-| `npm run migrate -- [--dry-run, --write, --verify]` | moves old data |
-| `npm run delete:ka` | deletes all Kleinanzeigen ads, after confirmation |
+| `npm run setup:notion -- <page-id>` | creates the Notion database once, for the `.env` setup |
+| `npm run delete:ka` | deletes all ads of your Kleinanzeigen account after you type their number. **They cannot be restored.** Needs the `.env` setup |
+| `npm run release:build` | builds the zip for the system it runs on, in `release/` |
 
 ## Development mode
 
 `npm run dev` starts the server with `tsx watch` and Vite on <http://127.0.0.1:5183>. Open that address. Vite forwards `/api` to the server and reads `LISTLY_PORT` from `.env`. The port 5183 is written in both `frontend/vite.config.ts` and `server/src/index.ts`.
 
-Dev mode uses the same `.env`, so the same Notion database and the same browser profiles as normal use.
+Dev mode uses the same storage and the same browser profiles as `npm start` in this clone.
 
 **Do not publish or delete from dev mode.** A saved file restarts the server in the middle of the work.
 
@@ -128,7 +174,7 @@ The block does not cover child processes, Node's `http` module or other ways to 
 
 ## The publishing claim
 
-Two people share the account and Notion has no locks, so a product carries a mark: `Publishing by`, `Publishing since`, `Publishing on`.
+Two people can share a Notion database, and Notion has no locks, so a product carries a mark: `Publishing by`, `Publishing since`, `Publishing on`.
 
 1. Read the row. Refuse if it is online, in "check" or claimed.
 2. Write the claim and read it again. Go on only if it is ours.
@@ -186,3 +232,13 @@ Then update the fixtures in `server/test/fixtures/browser/` and the tests with w
 ## Conventions
 
 Commits are Conventional Commits: one English line, no body, no trailers. Comments only where a name cannot carry the meaning.
+
+## Releases
+
+1. Update the version in `package.json` and the text in [release-notes.md](release-notes.md), and merge that into `main`.
+2. Push a tag such as `v1.0.0`.
+3. The `release` workflow runs the tests, builds a zip on each system and creates a **draft** release with the zips and `SHA256SUMS.txt`.
+4. Download each zip with a browser and start it once by hand. Only a file from a browser shows the warnings that people will see.
+5. Paste in the release notes and publish the draft.
+
+The zips are not signed. They must never contain `.env`, `data/`, `browser-profiles/` or `uploads/`; a test checks that.
