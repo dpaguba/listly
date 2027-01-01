@@ -32,10 +32,12 @@ Two people who share a database need different values for `LISTLY_USER`. Never c
 
 ```
 server/src/            Node and TypeScript, run directly with tsx (no build step)
-  index.ts, run-server.ts, stop-signal.ts   start and shutdown
+  index.ts, start.ts, run-server.ts, stop-signal.ts   start and shutdown
   app.ts               HTTP routes, events, the check of Host and Origin
-  config.ts            .env, the saved storage choice and local folders
-  setup.ts             the first screen's part of the server
+  config.ts            .env and the local folders
+  storage.ts           the saved storage choice
+  setup.ts             checks what was entered on the first screen
+  front-door.ts        serves the first screen, then hands over to the app
   model.ts             domain types and zod schemas
   sqlite/              the store on this computer, and reading its photos
   notion/              columns (schema), mapping, request queue, store, setup
@@ -67,7 +69,7 @@ scripts/release/       builds and checks the zip files
 | Path | Holds |
 |---|---|
 | `data/storage.json` | the storage chosen on the first screen, and the Notion token if it is Notion |
-| `data/listly.db`, `data/photos/` | the products and photos kept on this computer |
+| `data/products/listly.db`, `data/products/photos/` | the products and photos kept on this computer |
 | `data/settings.json` | settings |
 | `data/photo-cache/`, `data/photo-folders/` | copies of photos, made again when needed |
 | `data/categories/` | categories read from the platforms |
