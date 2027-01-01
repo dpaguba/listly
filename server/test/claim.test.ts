@@ -78,7 +78,7 @@ describe("acquire", () => {
 describe("confirmStillMine", () => {
   it("accepts the own claim although its time was cut to the minute", async () => {
     await acquire(store, "p1", "vinted", "Ben");
-    await expect(confirmStillMine(store, "p1", "Ben", "vinted")).resolves.toBeUndefined();
+    await expect(confirmStillMine(store, "p1", "Ben", "vinted")).resolves.toMatchObject({ id: "p1" });
   });
 
   it.each([

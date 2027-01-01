@@ -122,7 +122,7 @@ describe("what is refused before the browser opens", () => {
   });
 
   it.each<[string, Partial<Product>, Partial<Listing>, RegExp]>([
-    ["title", { title: " " }, { title: null }, /title/],
+    ["title", { title: " " }, { title: "What Claude wrote" }, /title/],
     ["description", {}, { description: "" }, /description/],
     ["price", { price_cents: null }, {}, /price/],
     ["price above zero", { price_cents: 0 }, {}, /price/],
@@ -136,6 +136,11 @@ describe("what is refused before the browser opens", () => {
   it("a giveaway without a price on Vinted, which knows no giveaways", async () => {
     change({ price_cents: null }, { price_type: "zu_verschenken" });
     await refused(/price/, "vinted");
+  });
+
+  it("a giveaway that has a price", async () => {
+    change({ price_cents: 5000 }, { price_type: "zu_verschenken" });
+    await refused(/give.*away.*price/i);
   });
 
   it("names everything that is missing at once", async () => {
@@ -365,6 +370,54 @@ describe("losing the claim while filling in", () => {
     await publish();
     expect(listing().status).toBe("published");
     expect(store.row().claim).toMatchObject({ by: "Mia" });
+  });
+});
+
+describe("changes made while the form is being filled in", () => {
+  it.each<[string, () => void]>([
+    ["the price", () => void (store.row().price_cents = 99900)],
+    ["the title", () => void (store.row().title = "Another title")],
+    ["the description", () => void (listing().description = "Mit Kratzern.")],
+    ["the price type", () => void (listing().price_type = "vb")],
+    ["the photos", () => void (store.row().photos = [{ key: "k2", name: "2.jpg", url: "https://files.test/2" }])],
+    ["the postal code", () => void (settings = { ...settings, seller_postal_code: "20095" })],
+  ])("submits nothing when %s changed", async (_name, change) => {
+    form.onFill = change;
+    await publish();
+    expect(form.steps).not.toContain("submit");
+    expect(listing()).toMatchObject({ status: "failed", error: expect.stringMatching(/changed.*Nothing was submitted/) });
+    expect(store.row().claim).toBeNull();
+  });
+
+  it("does not hand an outdated form to the person either", async () => {
+    settings.stop_before_submit = true;
+    form.onFill = () => void (store.row().price_cents = 99900);
+    await publish();
+    expect(form.steps).not.toContain("wait for the person");
+    expect(listing().status).toBe("failed");
+  });
+
+  it("goes on when only the signature of a photo link or the notes changed", async () => {
+    form.onFill = () => {
+      store.row().notes = "From the attic";
+      store.row().photos = store.row().photos.map((photo) => ({ ...photo, url: `${photo.url}?signature=2` }));
+    };
+    await publish();
+    expect(listing().status).toBe("published");
+  });
+
+  it.each(["onFill", "onReady"] as const)("leaves the submit to the person when that was switched on (%s)", async (moment) => {
+    form[moment] = () => void (settings = { ...settings, stop_before_submit: true });
+    await publish();
+    expect(form.steps).not.toContain("submit");
+    expect(form.steps).toContain("wait for the person");
+  });
+
+  it("submits nothing when the settings can no longer be read", async () => {
+    form.onFill = () => void (damaged = true);
+    await publish();
+    expect(form.steps).not.toContain("submit");
+    expect(listing()).toMatchObject({ status: "failed", error: expect.stringContaining("settings file is damaged") });
   });
 });
 
