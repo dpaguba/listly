@@ -52,7 +52,7 @@ it("walks through every level of Kleinanzeigen", async () => {
       { name: "Sneaker & Sportschuhe", path: "Mode & Beauty > Herrenschuhe > Sneaker & Sportschuhe" },
     ],
   });
-  expect(await buildPrompt(makeProduct(), dir)).toContain("Sandalen");
+  expect(await buildPrompt(makeProduct(), dir, { private_seller: true })).toContain("Sandalen");
 });
 
 it("reads the categories of Vinted", async () => {

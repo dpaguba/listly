@@ -19,31 +19,41 @@ const product = (photoCount: number, notes: string | null = null): Pick<Product,
   photos: Array.from({ length: photoCount }, (_, i) => ({ key: `${i}`, name: `${i}.jpg`, url: "" })),
 });
 
+const PRIVATE = { private_seller: true };
+
 const addTree = (platform: string) => copyFile(path.join(FIXTURES, `${platform}.json`), path.join(dir, `${platform}.json`));
 
 describe("buildPrompt", () => {
   it("matches the fixture without category trees", async () => {
-    expect(await buildPrompt(product(4), dir)).toBe(await fixture("prompt-no-trees.txt"));
+    expect(await buildPrompt(product(4), dir, PRIVATE)).toBe(await fixture("prompt-no-trees.txt"));
   });
 
   it("matches the fixture for one photo", async () => {
-    expect(await buildPrompt(product(1), dir)).toBe(await fixture("prompt-no-trees-one-photo.txt"));
+    expect(await buildPrompt(product(1), dir, PRIVATE)).toBe(await fixture("prompt-no-trees-one-photo.txt"));
   });
 
   it("matches the fixture with category trees and notes", async () => {
     await addTree("kleinanzeigen");
     await addTree("vinted");
-    const prompt = await buildPrompt(product(3, "Größe L, kleiner Fleck am Ärmel"), dir);
+    const prompt = await buildPrompt(product(3, "Größe L, kleiner Fleck am Ärmel"), dir, PRIVATE);
     expect(prompt).toBe(await fixture("prompt-with-trees.txt"));
   });
 
   it("treats blank notes as no notes", async () => {
-    expect(await buildPrompt(product(4, "  \n "), dir)).toBe(await fixture("prompt-no-trees.txt"));
+    expect(await buildPrompt(product(4, "  \n "), dir, PRIVATE)).toBe(await fixture("prompt-no-trees.txt"));
+  });
+
+  it("says nothing of a private sale for a business, and is the same otherwise", async () => {
+    const prompt = await buildPrompt(product(4), dir, { private_seller: false });
+    expect(prompt).not.toMatch(/privatverkauf|privater|garantie/i);
+    expect(prompt).toContain('Pflichtsatz am Ende (eigene Zeile): "Versand möglich, Käufer zahlt."\n');
+    const same = (text: string) => text.split("\n").filter((line) => !/^Du bist|Pflichts/.test(line));
+    expect(same(prompt)).toEqual(same(await fixture("prompt-no-trees.txt")));
   });
 
   it("shows only the tree that exists", async () => {
     await addTree("kleinanzeigen");
-    const prompt = await buildPrompt(product(2), dir);
+    const prompt = await buildPrompt(product(2), dir, PRIVATE);
     expect(prompt).toContain("KLEINANZEIGEN-KATEGORIEN");
     expect(prompt).not.toContain("VINTED-KATEGORIEN");
     expect(prompt).toContain('"vinted_category_path": "null wenn keine Kategorien geladen"');
@@ -51,7 +61,7 @@ describe("buildPrompt", () => {
 
   it.each(["{ not json", '{"roots": "none"}'])("ignores a damaged tree file: %s", async (content) => {
     await writeFile(path.join(dir, "vinted.json"), content);
-    expect(await buildPrompt(product(4), dir)).toBe(await fixture("prompt-no-trees.txt"));
+    expect(await buildPrompt(product(4), dir, PRIVATE)).toBe(await fixture("prompt-no-trees.txt"));
   });
 });
 

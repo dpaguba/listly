@@ -101,6 +101,18 @@ describe("with Notion", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("drops the error and the link when another way is chosen", async () => {
+    api.setUp.mockRejectedValueOnce(new Error("This is not a link to a Notion page."));
+    await userEvent.type(token(), "ntn_1");
+    await userEvent.type(screen.getByLabelText("Link to the Listly page"), "x");
+    await submit();
+    await screen.findByRole("alert");
+    await userEvent.click(radio(/already/));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Data source ID/)).toHaveValue("");
+    expect(token()).toHaveValue("ntn_1");
+  });
+
   it("sends only one request at a time and keeps the focus", async () => {
     let finish!: () => void;
     api.setUp.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));

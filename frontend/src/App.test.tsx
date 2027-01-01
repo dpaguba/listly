@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DeletionState } from "./types";
 
-const SETTINGS = { seller_postal_code: null, seller_city: null, stop_before_submit: false, direct_buy: false };
+const SETTINGS = { seller_postal_code: null, seller_city: null, stop_before_submit: false, direct_buy: false, private_seller: true };
 const PRODUCT = { id: "p1", title: "Lamp", status: "draft", price_cents: null, claim: null, publishing: null, photos: [], listings: [] };
 
 const api = {

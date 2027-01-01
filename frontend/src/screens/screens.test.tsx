@@ -106,6 +106,7 @@ const SETTINGS: Settings = {
   seller_city: null,
   stop_before_submit: false,
   direct_buy: false,
+  private_seller: true,
 };
 
 /** The product as Notion has it. The fake saves write to it. */
@@ -794,6 +795,14 @@ describe("the settings", () => {
     await waitFor(() => expect(direct).toBeChecked());
     await userEvent.click(stop);
     expect(api.writeSettings).toHaveBeenLastCalledWith({ ...SETTINGS, direct_buy: true, stop_before_submit: true });
+  });
+
+  it("lets a business leave out the sentence about a private sale", async () => {
+    render(<SettingsScreen />);
+    const isPrivate = await screen.findByRole("checkbox", { name: /^I sell privately/ });
+    expect(isPrivate).toBeChecked();
+    await userEvent.click(isPrivate);
+    expect(api.writeSettings).toHaveBeenLastCalledWith({ ...SETTINGS, private_seller: false });
   });
 
   it("shows no warning on a first start and no currency", async () => {

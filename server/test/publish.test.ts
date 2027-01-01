@@ -4,6 +4,7 @@ import { ClaimedError } from "../src/claim.js";
 import type { Listing, ListingPlatform, Product } from "../src/model.js";
 import { OneAtATime } from "../src/one-at-a-time.js";
 import { createPublisher, type Publisher } from "../src/publish.js";
+import type { Settings } from "../src/settings.js";
 import { makeProduct, MemoryStore } from "./memory-store.js";
 
 /** A form that does what the test tells it, and remembers what was done to it. */
@@ -49,7 +50,7 @@ class FakeForm implements ListingForm {
 let store: MemoryStore;
 let form: FakeForm;
 let browser: { [K in keyof PublishingBrowser]: ReturnType<typeof vi.fn<PublishingBrowser[K]>> };
-let settings: { seller_postal_code: string | null; seller_city: null; stop_before_submit: boolean; direct_buy: boolean };
+let settings: Settings;
 let damaged: boolean;
 let work: OneAtATime;
 let publisher: Publisher;
@@ -62,7 +63,7 @@ beforeEach(() => {
   store.add(makeProduct());
   form = new FakeForm();
   browser = { openForm: vi.fn(async () => form), close: vi.fn(async () => {}) };
-  settings = { seller_postal_code: "10115", seller_city: null, stop_before_submit: false, direct_buy: false };
+  settings = { seller_postal_code: "10115", seller_city: null, stop_before_submit: false, direct_buy: false, private_seller: true };
   damaged = false;
   work = new OneAtATime();
   publisher = createPublisher({

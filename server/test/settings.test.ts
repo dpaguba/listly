@@ -9,6 +9,7 @@ const DEFAULTS: Settings = {
   seller_city: null,
   stop_before_submit: false,
   direct_buy: false,
+  private_seller: true,
 };
 
 let dir: string;

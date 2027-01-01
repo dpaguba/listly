@@ -622,6 +622,15 @@ describe("errors", () => {
   });
 });
 
+it("asks for the sentence about a private sale only when the settings say so", async () => {
+  const { id } = await newProduct();
+  const prompt = async () => ((await (await call("GET", `/api/products/${id}/prompt`)).json()) as { prompt: string }).prompt;
+  expect(await prompt()).toContain("Privatverkauf");
+  const { settings } = (await (await call("GET", "/api/settings")).json()) as { settings: object };
+  await call("PUT", "/api/settings", { json: { ...settings, private_seller: false } });
+  expect(await prompt()).not.toContain("Privatverkauf");
+});
+
 describe("settings", () => {
   it("reads, warns about a damaged file and saves", async () => {
     await writeFile(path.join(dir, "settings.json"), "{ broken");
