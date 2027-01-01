@@ -113,7 +113,7 @@ Press **New product** and drop in the photos. Under **Notes for Claude**, write 
 4. Copy the whole answer, paste it into **Claude's JSON answer** and press **Apply the answer**. The answer looks like code. That is fine.
 5. Read everything and correct it. Claude can be wrong about the brand, the material, the condition or the price, and you are responsible for your ad.
 
-The prompt is written for private sellers. It asks for the sentence "Privatverkauf, keine Garantie, keine Rücknahme." at the end. **If you sell as a business, remove that sentence** and add what the law requires of you. Kleinanzeigen does not allow a private account for business sales.
+The prompt is written for private sellers. It asks for the sentence "Privatverkauf, keine Garantie, keine Rücknahme." at the end. **If you sell as a business, switch off "I sell privately" in Settings** before you prepare the prompt. The sentence is then left out. Add what the law requires of you yourself. Kleinanzeigen does not allow a private account for business sales.
 
 To write the text yourself, skip these steps and fill in the fields. For Kleinanzeigen you still need a category, which comes from Claude's answer.
 
