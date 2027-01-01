@@ -22,6 +22,8 @@ export interface Listly {
 
 export interface FrontDoorDeps {
   port: number;
+  /** Tells this Listly from one of another version or another person. */
+  instance: string;
   devOrigins: string[];
   /** The built page. Without it only the API is served. */
   frontend: string | null;
@@ -40,7 +42,7 @@ export interface FrontDoor {
 
 const SETUP_PATH = "/api/setup";
 
-export function createFrontDoor({ port, devOrigins, frontend, setup, save, open }: FrontDoorDeps): FrontDoor {
+export function createFrontDoor({ port, instance, devOrigins, frontend, setup, save, open }: FrontDoorDeps): FrontDoor {
   const app = new Hono();
   let listly: Listly | null = null;
   let choosing = false;
@@ -73,7 +75,7 @@ export function createFrontDoor({ port, devOrigins, frontend, setup, save, open 
     return c.json({ error: messageFor(error) }, status);
   });
 
-  app.get(SETUP_PATH, (c) => c.json({ needed: listly === null }));
+  app.get(SETUP_PATH, (c) => c.json({ needed: listly === null, instance }));
 
   app.post(SETUP_PATH, async (c) => {
     if (listly) throw new HTTPException(409, { message: "Listly is already set up. Reload this page." });

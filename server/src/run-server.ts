@@ -36,8 +36,15 @@ export function runServer({ app, port, running, onListening, onPortTaken }: RunS
   });
   server.on("error", async (error: NodeJS.ErrnoException) => {
     if (error.code !== "EADDRINUSE") return fail(error.message);
-    if (await onPortTaken?.()) return;
-    fail(`Port ${port} is already in use. Listly may already be running: http://127.0.0.1:${port}\nOtherwise set another LISTLY_PORT in .env.`);
+    try {
+      if (await onPortTaken?.()) return;
+    } catch (taken) {
+      return fail(messageFor(taken as Error));
+    }
+    fail(
+      `Port ${port} is already in use. Listly may already be running: http://127.0.0.1:${port}\n` +
+        "Otherwise close the program that uses it, or restart the computer. In a clone, LISTLY_PORT in .env sets another port.",
+    );
   });
 
   // The process ends by itself once the browser is closed and every save is through.

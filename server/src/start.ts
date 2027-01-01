@@ -1,9 +1,12 @@
 // The whole start of Listly. What reaches outside is handed in, so that the tests can replace it.
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import open from "open";
 import { createApp } from "./app.js";
 import { createBrowser } from "./browser/context.js";
 import { createSessions } from "./browser/sessions.js";
-import { DIRS, loadConfig, SETTINGS_FILE, STORAGE_FILE } from "./config.js";
+import { DIRS, loadConfig, ROOT, SETTINGS_FILE, STORAGE_FILE } from "./config.js";
 import { createDeletion } from "./deletion.js";
 import { createProductEvents } from "./events.js";
 import { createFrontDoor, type Listly } from "./front-door.js";
@@ -51,12 +54,20 @@ async function run({ dev, openPage, connect, openLocalStore }: StartOptions): Pr
   const address = dev ? DEV_ORIGINS[0]! : own;
   const frontend = dev ? null : DIRS.frontend;
   const devOrigins = dev ? DEV_ORIGINS : [];
+  const instance = await instanceHere();
 
   const show = () =>
     openPage(address).catch(() => console.error(`Could not open the browser. Open this address yourself: ${address}`));
   /** For a second start by double click: shows the Listly that is running already. */
   const showRunning = async () => {
-    if (!config.openPage || !(await isListly(own))) return false;
+    const found = config.openPage ? await instanceAt(own) : null;
+    if (!found) return false;
+    if (found !== instance) {
+      throw new Error(
+        "Another Listly is running: one of another version, or that of another user of this computer. " +
+          "Stop it first, then start this one again.",
+      );
+    }
     console.log(`Listly is already running: ${address}`);
     await show();
     return true;
@@ -131,6 +142,7 @@ async function run({ dev, openPage, connect, openLocalStore }: StartOptions): Pr
 
   const door = createFrontDoor({
     port,
+    instance,
     devOrigins,
     frontend,
     setup: createSetup(connect),
@@ -164,13 +176,19 @@ function adviceForFile() {
   };
 }
 
-/** Whether the program at this address is a Listly, set up or not. */
-async function isListly(address: string): Promise<boolean> {
+/** Without the path itself, as every program on this computer can ask for it. */
+async function instanceHere(): Promise<string> {
+  const { version } = JSON.parse(await readFile(path.join(ROOT, "package.json"), "utf8"));
+  return createHash("sha256").update(`${version}\n${DIRS.data}`).digest("hex");
+}
+
+/** Null when the program at this address is no Listly. */
+async function instanceAt(address: string): Promise<string | null> {
   try {
-    const response = await fetch(`${address}/api/me`, { signal: AbortSignal.timeout(3_000) });
-    const answer = (await response.json()) as { user?: unknown; setup?: unknown } | null;
-    return typeof answer?.user === "string" || answer?.setup === true;
+    const response = await fetch(`${address}/api/setup`, { signal: AbortSignal.timeout(3_000) });
+    const answer = (await response.json()) as { needed?: unknown; instance?: unknown } | null;
+    return typeof answer?.needed === "boolean" ? String(answer.instance) : null;
   } catch {
-    return false;
+    return null;
   }
 }
