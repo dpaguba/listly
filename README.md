@@ -61,6 +61,8 @@ Not sure which Mac you have? Open the Apple menu, then **About This Mac**. It sa
 
 You do this once per version. Apple describes it in [Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac) and advises against it in general.
 
+When you open the start file, it removes the "downloaded from the internet" mark from Listly's own `app` folder, and only from there. Otherwise macOS would block the image library inside.
+
 ### On Windows
 
 1. Right-click the zip and choose **Extract All**. Starting Listly from inside the zip does not work. Choose a normal folder outside OneDrive.
