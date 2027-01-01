@@ -198,6 +198,12 @@ export const CONDITION_LABELS: Record<Condition, string> = {
   defekt: "Defekt",
 };
 
+export const PRICE_TYPE_LABELS: Record<PriceType, string> = {
+  vb: "VB",
+  festpreis: "Festpreis",
+  zu_verschenken: "Zu verschenken",
+};
+
 export const PLATFORM_LABELS: Record<ListingPlatform, string> = {
   kleinanzeigen: "Kleinanzeigen",
   vinted: "Vinted",

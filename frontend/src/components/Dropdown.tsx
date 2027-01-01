@@ -13,8 +13,8 @@ interface DropdownProps<T extends string> {
   value: T | "";
   options: { value: T; label: string }[];
   onChange: (value: T | null) => void;
-  /** The entry for no value. */
-  emptyLabel?: string;
+  /** The entry for no value. Null when something is always chosen. */
+  emptyLabel?: string | null;
   /** For a toolbar: something is always chosen, and the label is only read out. */
   compact?: boolean;
 }
@@ -38,7 +38,7 @@ export function Dropdown<T extends string>({
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
 
-  const entries: { value: T | null; label: string }[] = compact
+  const entries: { value: T | null; label: string }[] = compact || emptyLabel === null
     ? options
     : [{ value: null, label: emptyLabel }, ...options];
   const selected = Math.max(

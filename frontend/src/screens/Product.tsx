@@ -40,10 +40,12 @@ import { useStorage } from "../storage";
 import {
   CONDITION_LABELS,
   PLATFORM_LABELS,
+  PRICE_TYPE_LABELS,
   SALE_PLATFORM_LABELS,
   type Claim,
   type Condition,
   type ListingPlatform,
+  type PriceType,
   type Product,
   type Sale,
   type SaleInput,
@@ -54,6 +56,11 @@ const CLAUDE_URL = "https://claude.ai/new";
 const CONDITION_OPTIONS = (Object.keys(CONDITION_LABELS) as Condition[]).map((value) => ({
   value,
   label: CONDITION_LABELS[value],
+}));
+
+const PRICE_TYPE_OPTIONS = (Object.keys(PRICE_TYPE_LABELS) as PriceType[]).map((value) => ({
+  value,
+  label: PRICE_TYPE_LABELS[value],
 }));
 
 type Busy = "prompt" | "apply" | "delete" | "listing" | null;
@@ -80,6 +87,12 @@ const FIELDS = {
     label: "Price (€)",
     read: (product) => (product.price_cents === null ? "" : String(product.price_cents / 100)),
     save: async (id, text) => patchProduct(id, { price_cents: parseCents(text) }),
+  },
+  priceType: {
+    label: "Price type (Kleinanzeigen)",
+    // Without one, the form gets "VB".
+    read: (product) => product.listings.find(({ platform }) => platform === "kleinanzeigen")?.price_type ?? "vb",
+    save: (id, text) => saveListing(id, "kleinanzeigen", { price_type: text as PriceType }),
   },
   condition: {
     label: "Condition",
@@ -633,6 +646,17 @@ export function ProductScreen({
           <TextField {...field("title")} />
           <div className="field-grid">
             <TextField {...field("price")} inputMode="decimal" />
+            <Dropdown
+              label={FIELDS.priceType.label}
+              value={field("priceType").value as PriceType}
+              error={field("priceType").error}
+              options={PRICE_TYPE_OPTIONS}
+              emptyLabel={null}
+              onChange={(value) => {
+                type("priceType", value!);
+                commit("priceType");
+              }}
+            />
             <Dropdown
               label={FIELDS.condition.label}
               value={field("condition").value as Condition | ""}
