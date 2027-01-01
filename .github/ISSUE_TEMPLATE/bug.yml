@@ -1,0 +1,80 @@
+name: Something does not work
+description: Report a problem with Listly, in English or German.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** Do not post passwords, Notion tokens, addresses, buyers' names, links to your ads or files from Listly's data folder. Cover your account name and other people's data in screenshots.
+
+        Was your account restricted? Listly cannot help with that, please contact the platform.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what came instead?
+      placeholder: |
+        1. I pressed Publish next to Kleinanzeigen.
+        2. Chrome opened the form.
+        3. The price stayed empty.
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: Message
+      description: The exact text Listly showed, in the page or in its text window. Remove private data first.
+      render: text
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where?
+      options:
+        - Download or first start
+        - Products and photos
+        - Text from Claude
+        - Kleinanzeigen form
+        - Vinted form
+        - Sign-in or categories
+        - Deleting ads
+        - Sales
+        - Notion
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your computer
+      options:
+        - Mac with an Apple chip
+        - Mac with an Intel processor
+        - Windows
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Listly
+      description: It is in the name of the zip file. If you run it from source, give the commit.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: storage
+    attributes:
+      label: Where are your products kept?
+      options:
+        - On this computer
+        - In Notion
+        - I did not get that far
+    validations:
+      required: true
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: My report contains no passwords, tokens, account data or data of other people.
+          required: true

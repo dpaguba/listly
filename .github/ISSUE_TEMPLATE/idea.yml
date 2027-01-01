@@ -1,0 +1,35 @@
+name: Idea
+description: Suggest something for Listly, in English or German.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This post is public.** Do not include passwords, tokens, account data or data of other people.
+
+        Listly will not get functions that bypass bot detection, captchas or limits of the platforms, or that publish many ads at once.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is difficult today?
+      description: Describe the situation in which you would need it.
+      placeholder: I sell about 30 children's clothes a month and have to ...
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now?
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: My post contains no passwords, tokens, account data or data of other people.
+          required: true
