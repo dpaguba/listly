@@ -388,13 +388,25 @@ describe("deleting the ad of one product", () => {
     expect(work.isBusy()).toBe(false);
   });
 
-  it("clears the listing when the ad is gone already", async () => {
-    store.listing("kleinanzeigen").status = "check";
+  // It may be online in the account of the other person.
+  it.each([
+    ["published", "Taken down"],
+    ["check", "It is not online"],
+  ] as const)("leaves a %s listing alone when its ad is not in this account, and asks to look", async (status, button) => {
+    Object.assign(store.listing("kleinanzeigen"), { status });
+    const before = structuredClone(store.row());
     account.ads = [makeAd("22", "Lamp")];
-    expect(await remove()).toEqual({ phase: "removed", product: LAMP, outcome: "gone", error: null });
-    expect(store.listing("kleinanzeigen")).toMatchObject(NOT_LISTED);
-    expect(emit).toHaveBeenCalledWith("p1");
-    expect(account.removed()).toEqual([]);
+    const state = await remove();
+    expect(state).toEqual({
+      ...NOTHING_DELETED,
+      error: expect.stringMatching(/did not find it in the Kleinanzeigen account signed in on this computer/),
+    });
+    expect(state).toMatchObject({ error: expect.stringContaining(`If it is offline, press "${button}"`) });
+    expect(store.writes).toEqual([]);
+    expect(store.row()).toEqual(before);
+    expect(account.steps).toEqual(["list"]);
+    expect(browser.close).toHaveBeenCalledOnce();
+    expect(work.isBusy()).toBe(false);
   });
 
   it("says that the site does not let an ad be deleted that is sold there", async () => {
@@ -477,15 +489,16 @@ describe("deleting the ad of one product", () => {
     expect(store.writes).toEqual([]);
   });
 
-  it.each([
-    ["deleted", /is deleted, but/],
-    ["gone", /no longer on Kleinanzeigen, but/],
-  ])("says that the ad is %s when its product cannot be saved", async (outcome, reason) => {
-    if (outcome === "gone") account.ads = [];
+  it("says that the ad is deleted when its product cannot be saved", async () => {
     store.beforeWrite = () => {
       throw new Error("fetch failed");
     };
-    expect(await remove()).toEqual({ phase: "removed", product: LAMP, outcome, error: expect.stringMatching(reason) });
+    expect(await remove()).toEqual({
+      phase: "removed",
+      product: LAMP,
+      outcome: "deleted",
+      error: expect.stringMatching(/is deleted, but/),
+    });
   });
 
   it("cannot be interrupted, and its result goes when it is dismissed", async () => {

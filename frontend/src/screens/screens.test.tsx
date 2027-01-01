@@ -1061,6 +1061,7 @@ describe("selling", () => {
     openProduct(online(status, { status: "sold", sale: SALE }));
     api.deleteAd.mockRejectedValueOnce(new Error("Sign in to Kleinanzeigen first."));
     await userEvent.click(screen.getByRole("button", { name: "Delete the ad" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("in the account signed in on this computer");
     expect(api.deleteAd).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
     expect(api.deleteAd).toHaveBeenCalledExactlyOnceWith("p1");
@@ -1083,6 +1084,17 @@ describe("selling", () => {
     expect(screen.getByRole("button", { name: "Delete the ad" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Taken down" })).toBeDisabled();
     expect(reminder()).not.toBeInTheDocument();
+  });
+
+  it("reminds again when the deletion ended and the listing is still there", () => {
+    stored = online("published", { status: "sold", sale: SALE });
+    const screenWith = (removingAd: boolean) => (
+      <ProductScreen product={stored} removingAd={removingAd} onBack={vi.fn()} onGone={vi.fn()} />
+    );
+    const { rerender } = render(screenWith(true));
+    rerender(screenWith(false));
+    expect(reminder()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Taken down" })).toBeEnabled();
   });
 
   it("stops reminding once the listing is taken down", async () => {

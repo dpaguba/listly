@@ -9,7 +9,7 @@ vi.mock("../api", () => ({ dismissDeletion }));
 const { DeletionNotice } = await import("./DeletionNotice");
 
 const product = { id: "p1", title: "Lamp" };
-const removed = (outcome: "deleted" | "gone" | null, error: string | null = null): DeletionState => ({
+const removed = (outcome: "deleted" | null, error: string | null = null): DeletionState => ({
   phase: "removed",
   product,
   outcome,
@@ -29,13 +29,10 @@ describe("the ad of one product", () => {
     expect(screen.getByRole("status")).toHaveTextContent('Deleting the ad for "Lamp"');
   });
 
-  it.each([
-    ["deleted", 'The ad for "Lamp" is deleted.'],
-    ["gone", 'The ad for "Lamp" was not online any more.'],
-  ] as const)("is reported as %s, and that goes away by itself", (outcome, text) => {
-    const state = removed(outcome);
+  it("is reported as deleted, and that goes away by itself", () => {
+    const state = removed("deleted");
     const { rerender } = show(state);
-    expect(screen.getByRole("status")).toHaveTextContent(text);
+    expect(screen.getByRole("status")).toHaveTextContent('The ad for "Lamp" is deleted.');
     act(() => void vi.advanceTimersByTime(3000));
     // Another screen was opened, which does not start the time again.
     rerender(<DeletionNotice state={state} onAds />);
@@ -46,6 +43,10 @@ describe("the ad of one product", () => {
 
   it.each([
     [removed(null, "Sign in first."), 'The ad for "Lamp" was not deleted. Sign in first.'],
+    [
+      removed(null, "Listly did not find it in the account signed in on this computer."),
+      'The ad for "Lamp" was not deleted. Listly did not find it in the account signed in on this computer.',
+    ],
     [removed("deleted", "Notion did not answer."), 'The ad for "Lamp" is deleted. Notion did not answer.'],
   ])("keeps an error until it is closed", (state, text) => {
     dismissDeletion.mockRejectedValueOnce(new Error("Listly is not running."));
