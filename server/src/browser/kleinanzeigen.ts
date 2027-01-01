@@ -397,8 +397,9 @@ function isPickupOnly({ description }: ListingDraft): boolean {
 
 function asksForPickup(sentence: string): boolean {
   return (
-    /(?:^|[^\p{L}\p{N}\s])\s*nur (?:an |für |zur )?(?:selbst)?abhol(?:ung|er)\b/iu.test(sentence) ||
-    /^\s*(?:leider )?kein versand(?: möglich)?\s*$/i.test(sentence)
+    /(?:^|[^\p{L}\p{N}\s])\s*(?:bitte |leider )?nur (?:an |für |zur )?(?:selbst)?abhol(?:ung|er)\b/iu.test(sentence) ||
+    /(?:^|[^\p{L}\p{N}\s])\s*(?:leider )?kein versand(?: möglich)?\s*(?:$|[,;)]|(?:da|weil|wegen)\s)/iu.test(sentence) ||
+    /(?:^|[^\p{L}\p{N}\s])\s*versand (?:(?:ist|leider) )*nicht möglich\s*(?:$|[,;)])/iu.test(sentence)
   );
 }
 
