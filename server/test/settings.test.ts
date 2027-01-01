@@ -7,7 +7,7 @@ import { createSettings, type Settings } from "../src/settings.js";
 const DEFAULTS: Settings = {
   seller_postal_code: null,
   seller_city: null,
-  stop_before_submit: false,
+  stop_before_submit: true,
   direct_buy: false,
   private_seller: true,
 };
@@ -26,17 +26,10 @@ describe("settings", () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
-  it("stops before submitting until something was saved, if asked to", async () => {
-    const settings = createSettings(file, { stopAtFirst: true });
-    expect(await settings.read()).toEqual({ settings: { ...DEFAULTS, stop_before_submit: true }, warning: null, damaged: false });
-    await settings.write(DEFAULTS);
-    expect((await settings.read()).settings).toEqual(DEFAULTS);
-  });
-
-  it.each(["{}", "{ broken"])("does not stop because of it once there is a file: %s", async (content) => {
-    await writeFile(file, content);
-    const { settings } = await createSettings(file, { stopAtFirst: true }).read();
-    expect(settings.stop_before_submit).toBe(false);
+  it("keeps a saved choice to submit without stopping", async () => {
+    const settings = createSettings(file);
+    await settings.write({ ...DEFAULTS, stop_before_submit: false });
+    expect((await settings.read()).settings.stop_before_submit).toBe(false);
   });
 
   it.each(["{ broken", "[]", '{"stop_before_submit": "yes"}'])(

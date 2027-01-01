@@ -126,7 +126,7 @@ it("uses a complete .env as before, without a first screen and without a file", 
   expect(run.output).toContain("columns checked");
   expect((await call("GET", "/api/me")).body).toEqual({ user: "Alex", storage: "notion" });
   expect((await call("GET", "/api/setup")).body).toEqual({ needed: false });
-  expect((await call("GET", "/api/settings")).body.settings.stop_before_submit).toBe(false);
+  expect((await call("GET", "/api/settings")).body.settings.stop_before_submit).toBe(true);
   await expect(stat(file())).rejects.toThrow("ENOENT");
 });
 
