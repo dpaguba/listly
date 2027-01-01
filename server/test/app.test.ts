@@ -256,7 +256,7 @@ describe("products", () => {
     expect(await response.json()).toMatchObject({ title: "Lampe", price_cents: 1250 });
   });
 
-  it.each([{ status: "sold" }, { status: "published" }, { sale: {} }, { price_cents: "12" }])(
+  it.each([{ status: "sold" }, { status: "published" }, { sale: {} }, { price_cents: "12" }, { price_cents: -500 }, { price_cents: 1e300 }])(
     "refuses the change %j",
     async (json) => {
       const { id } = await newProduct();

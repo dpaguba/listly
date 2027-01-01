@@ -115,6 +115,8 @@ describe("parseDraft", () => {
     [{ condition: "wie neu" }, "condition: one of neu, neuwertig, sehr_gut, gut, in_ordnung, defekt"],
     [{ condition: 1 }, "condition: expected a string"],
     [{ price_suggestion_eur: "45 Euro" }, "price_suggestion_eur: expected a number"],
+    [{ price_suggestion_eur: -5 }, "price_suggestion_eur: expected a price of 0 or more"],
+    [{ price_suggestion_eur: 1e300 }, "price_suggestion_eur: too large"],
     [{ price_type: "verhandelbar" }, "price_type: one of vb, festpreis, zu_verschenken"],
     [{ price_type: 1 }, "price_type: expected a string"],
   ])("names the problem in %j", (changes, issue) => {
