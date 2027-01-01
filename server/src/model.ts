@@ -62,7 +62,8 @@ export type RecordedSale = { [K in keyof Sale]: Sale[K] | null };
 export type SaleUpdate = Partial<Sale>;
 
 export interface Photo {
-  /** SHA-256 of the URL. For a file in Notion without the query, a signature that changes on every read. */
+  /** SHA-256 of what names the photo for good: in Notion the URL without the query, which is a signature
+   * that changes on every read, in local storage the file name. */
   key: string;
   name: string;
   /** In Notion a signed link that expires, in local storage a `file:` URL. */
