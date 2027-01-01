@@ -120,7 +120,7 @@ To write the text yourself, skip these steps and fill in the fields. For Kleinan
 ### 3. Publish
 
 1. Press **Publish** next to Kleinanzeigen or Vinted. Chrome opens and Listly fills in the form. Do not click in that window until Listly says it is your turn.
-2. Check the form and fill in what is missing. On Vinted that is always the category, size, condition, brand and colour.
+2. Check the form and fill in what is missing. On Vinted that is the category, size, condition, brand and colour. Vinted may suggest some of them by itself and can be wrong, for example with the brand, so check each one.
 3. Press the publish button on the platform. Listly notices that the ad is online and saves the link.
 
 If you close the tab without publishing, or Listly is not sure, the product shows **check by hand**. Look on the platform, then answer **It is online** or **It is not online**.

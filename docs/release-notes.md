@@ -48,7 +48,7 @@ You press the publish button yourself, unless you change that in **Settings**.
 
 ## Good to know
 
-- On Vinted you choose the category, size, condition, brand and colour yourself.
+- On Vinted you choose the category, size, condition, brand and colour yourself. Vinted may suggest some of them and can be wrong, so check each one.
 - Deleted ads cannot be restored, and Listly has no way to bring back a deleted product.
 - The prompt is for private sellers and asks for "Privatverkauf, keine Garantie, keine Rücknahme." at the end. If you sell as a business, switch off "I sell privately" in **Settings**, and the sentence is left out.
 - Products cannot be moved between this computer and Notion.
