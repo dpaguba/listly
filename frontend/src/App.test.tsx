@@ -31,7 +31,8 @@ vi.mock("./api", () => ({
 const { App } = await import("./App");
 const { setUnsaved, track } = await import("./pending");
 const { markOnboardingDone, onboardingDone } = await import("./onboarding");
-const { GUIDE } = await import("./guide");
+const { guideSteps } = await import("./guide");
+const GUIDE = guideSteps("notion");
 
 /** Whether the browser would ask before closing the tab. */
 const asksBeforeClosing = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));

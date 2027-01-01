@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hasUnsaved } from "../pending";
+import { StorageProvider } from "../storage";
 import type { Listing, Product, ProductPatch, Settings } from "../types";
 
 let productChanged: (productId: string | null) => void = () => {};
@@ -721,6 +722,20 @@ describe("publishing", () => {
     await userEvent.click(screen.getByRole("button", { name: "Yes, it is gone" }));
     expect(api.markTakenDown).toHaveBeenCalledWith("p1", "kleinanzeigen");
     expect(await block("Kleinanzeigen").findByRole("button", { name: "Publish" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["notion", /to the Notion trash/],
+    ["local", /cannot bring it back/],
+  ] as const)("says what deleting means with the storage %s", async (storage, text) => {
+    render(
+      <StorageProvider value={storage}>
+        <ProductScreen product={product()} onBack={vi.fn()} onGone={vi.fn()} />
+      </StorageProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(text);
+    if (storage === "local") expect(document.body).not.toHaveTextContent("Notion");
   });
 
   it("releases a claim only after naming the person and the danger", async () => {

@@ -2,9 +2,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GUIDE } from "../guide";
+import { guideSteps } from "../guide";
 import { onboardingDone } from "../onboarding";
 import { Onboarding } from "./Onboarding";
+
+const GUIDE = guideSteps("notion");
 
 beforeEach(() => {
   localStorage.clear();

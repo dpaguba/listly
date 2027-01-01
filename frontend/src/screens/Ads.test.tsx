@@ -94,7 +94,7 @@ describe("choosing", () => {
     await userEvent.click(box(/^Lamp/));
     await click("Delete 2 ads");
     const question = screen.getByRole("alertdialog", { name: "Delete 2 ads?" });
-    for (const text of [/2 ads/, /account you both use/, /cannot be undone/, /Tell the other person/]) {
+    for (const text of [/2 ads/, /Kleinanzeigen account/, /cannot be undone/, /somebody else uses it too, tell them first/]) {
       expect(question).toHaveTextContent(text);
     }
     expect(within(question).getByRole("button", { name: "Cancel" })).toHaveFocus();

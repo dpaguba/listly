@@ -189,3 +189,26 @@ describe("messageOf", () => {
     expect(api.messageOf("text")).toBe("text");
   });
 });
+
+describe("the start", () => {
+  it("tells who is at this computer and where the products are", async () => {
+    answer({ user: "Alex", storage: "local" });
+    expect(await api.readStart()).toEqual({ user: "Alex", storage: "local" });
+    expect(lastRequest().url).toBe("/api/me");
+  });
+
+  it("is null before the setup, and an error when something else is wrong", async () => {
+    answer({ error: "Listly is not set up yet.", setup: true }, 503);
+    expect(await api.readStart()).toBeNull();
+    answer({ error: "Overloaded" }, 503);
+    await expect(api.readStart()).rejects.toThrow("Overloaded");
+  });
+
+  it("sends the choice and asks whether it was made", async () => {
+    answer(null, 204);
+    await api.setUp({ kind: "local", user: "Alex" });
+    expect(lastRequest()).toEqual({ url: "/api/setup", method: "POST", body: '{"kind":"local","user":"Alex"}' });
+    answer({ needed: false });
+    expect(await api.isSetUp()).toBe(true);
+  });
+});
